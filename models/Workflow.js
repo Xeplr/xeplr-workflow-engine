@@ -58,8 +58,8 @@ class Workflow extends BaseModel {
     };
   }
 
-  $beforeInsert() {
-    super.$beforeInsert();
+  $beforeInsert(queryContext) {
+    super.$beforeInsert(queryContext);
     if (!this.status) this.status = 'draft';
     if (this.trigger !== undefined) this.trigger = require('../lib/triggers').validate(this.trigger);
   }

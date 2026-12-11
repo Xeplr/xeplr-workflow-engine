@@ -33,7 +33,7 @@
   "peerDependencies": {
     "@xeplr/actions": "^2.2.0",
     "@xeplr/auth": "^1.0.0",
-    "@xeplr/db": "^1.0.0",
+    "@xeplr/db": "^1.2.1",
     "@xeplr/expression-handler": "^2.0.0",
     "@xeplr/schema-handler": "^1.0.8",
     "@xeplr/utils": "^1.0.0 || ^2.0.0"

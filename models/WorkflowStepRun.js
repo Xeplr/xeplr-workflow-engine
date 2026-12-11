@@ -35,8 +35,8 @@ class WorkflowStepRun extends BaseModel {
     };
   }
 
-  $beforeInsert() {
-    super.$beforeInsert();
+  $beforeInsert(queryContext) {
+    super.$beforeInsert(queryContext);
     if (!this.status) this.status = 'pending';
   }
 
