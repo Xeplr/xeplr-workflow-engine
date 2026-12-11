@@ -6,6 +6,8 @@ var actionCatalog = require('./lib/actionCatalog');
 var envExposed = require('./lib/envExposed');
 var workflowRunner = require('./lib/workflowRunner');
 var flows = require('./lib/flows');
+var cases = require('./lib/cases');
+var scopes = require('./lib/scopes');
 var jobs = require('./lib/jobs');
 var triggers = require('./lib/triggers');
 var recovery = require('./lib/recovery');
@@ -323,6 +325,10 @@ module.exports = {
   envExposed: envExposed,
   runner: workflowRunner,
   flows: flows,
+  // A record going through a workflow (0029): start, runChanged, forSubject, get, list.
+  cases: cases,
+  // Default ('*') and per-tenant copies of a workflow: which one a request means.
+  scopes: scopes,
   // What starts a workflow: the registry of kinds (manual, api, schedule,
   // job — and a host's own via registerTrigger), the watch check, and what
   // a trigger last did.

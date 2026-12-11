@@ -43,6 +43,12 @@ class Workflow extends BaseModel {
         // read-only in this product's own builder). workflowRunner never reads
         // it. See migrations/0012 and 0013.
         kind: { type: 'string', enum: ['workflow', 'jobs', 'screens'] },
+        // WHERE A CLIENT'S COPY CAME FROM (0029): the default's id and the
+        // version it had when copied, so "the default has changed since" can
+        // be said. Null on a default and on anything never copied.
+        copiedFromId: { type: ['string', 'null'], maxLength: 25 },
+        copiedFromVersion: { type: ['integer', 'null'] },
+        copiedAt: { type: ['string', 'null'] },
         isActive: { type: 'boolean' },
         recordCreatedDate: { type: ['string', 'null'] },
         recordModifiedDate: { type: ['string', 'null'] },
