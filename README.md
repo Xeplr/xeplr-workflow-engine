@@ -48,6 +48,8 @@ The shared `@xeplr/*` libraries (`actions`, `db`, `expression-handler`, `schema-
 | `waits` | `lib/waits.js`: `wakeDue()` — wakes every Wait step whose time, date or limit has come, and checks those waiting for a file or an email. Run by the sweep ([Waiting](#waiting-the-wait-step)) |
 | `versions` | `lib/versions.js`: `stepsForRun(run)` (the steps a run reads), `pinVersion(workflowId, steps)` |
 | `flows` | `lib/flows.js`: the flows facade (list, create, put, publish, start, submit, runs) and `touchesScreens` |
+| `receiveHook`, `runHookAgain`, `registerHookSource`, `hooks` | `lib/hooks.js`: a call to `/public/hooks/<id>` starts a run; a host says which of its records an id is ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
+| `keepWorkflow(def, { mt? })` | `lib/kept.js`: a workflow the host ships in code, made, published and kept as described ([below](#a-workflow-the-host-ships-keepworkflow-libkeptjs)) |
 | `triggers`, `registerTrigger` | `lib/triggers.js`: what starts a workflow — the registry of kinds, `validate`, `emit`, `checkWatches` (the file and email watches, part of the sweep), `describe` ([Triggers](#triggers-libtriggersjs)) |
 | `conditions` | `lib/conditions.js`: `whenToCondition`, `compileTransitions` ([Conditions](#conditions-written-simply-libconditionsjs)) |
 | `jobs`, `jobFinished` | `lib/jobs.js`: jobs as steps and as triggers — `setJobStarter`, `jobFinished` ([Jobs](#jobs-as-steps-and-as-triggers-libjobsjs)) |
@@ -72,7 +74,7 @@ engine/
 │  ├─ triggers.js           what starts a workflow: manual, api, schedule, job, and more
 │  ├─ jobs.js               jobs as steps (job-run) and as triggers (jobFinished)
 │  ├─ conditions.js         an arrow's `when` compiled into its condition
-│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation and export-table included)
+│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation, export-table and slack-send included)
 │  ├─ actions/              local actions: job-run, decide, remember, recall, screen-show, approval, wait
 │  ├─ envExposed.js         WORKFLOW_ENV_EXPOSED allowlist for {env.*}
 │  └─ db.js                 connectDb + model(name) bound to workflow's own connection
@@ -381,6 +383,7 @@ the same deviation — and move on when enough of them have answered.
 |---|---|---|
 | `manual` | — | someone presses Start (nothing to arm) |
 | `api` | — | another system calls the run (nothing to arm) |
+| `hook` | `secret?`; `hookId` is minted on first save and kept | another system **posts JSON to the workflow's own address**, `/public/hooks/<hookId>` (served by `@xeplr/workflow-api`), no sign-in; what was posted is `{trigger.body}` ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
 | `schedule` | `cron` (`"0 9 * * 1"`), `timezone?`, `period?` | when the cron expression is due — **a job of `@xeplr/jobs`** that starts it ([below](#the-clock-is-xeplrjobs-libschedulesjs)) |
 | `job` | `jobId`, `when`: `success` (default) \| `failed` \| `finished` | when that job finishes that way |
 | `file` | `folder`, `named?` (`*.csv`), `checkEveryMinutes?` (5) | **each new file** in the folder starts a run, with `{trigger.file}` (`name`, `path`, `size`, `modifiedAt`) |
@@ -411,6 +414,54 @@ The same rules hold for every kind:
 - **Each new file or email starts a run of its own.** What was found is remembered on the trigger's state (`seen`, the newest 500), so a file left in the folder is not started again at the next look; it is remembered before its run starts, so a run that fails is not started twice.
 - **The first look only notes what is there.** Publishing never starts a run for every file that was already waiting.
 - **A look that fails** (the mailbox is down) is recorded as a skip with the reason, and the next look tries again.
+
+## Hooks: an address another system posts to (`lib/hooks.js`)
+
+`receiveHook(hookId, body, headers)` starts a run for a call to
+`/public/hooks/<hookId>` and returns `{ runId, workflowId }` once it has
+started — the sender is not kept waiting for the run. The id is the only thing
+naming the address (no sign-in), so it is long and random (`newHookId()`, 144
+bits).
+
+**What an id belongs to**, in this order:
+1. **A host's source** — `registerHookSource(fn)`, `fn(hookId)` → `null` (not
+   mine) or `{ workflowKey | workflowId, secret?, enabled?, data? }`. One
+   workflow can then serve many addresses, each the host's own record: the
+   Slack notifier's one workflow, started for whichever notification was
+   posted to. The run gets the source's `data` as `{trigger.data}`.
+2. **A workflow's own** — a published workflow whose trigger is
+   `{ kind: 'hook', hookId, secret? }`.
+
+A `secret` is read from the `X-Hook-Secret` header, compared in constant time.
+Refusals carry `status`: **404** nothing at this address, **403** switched off
+or the wrong secret, **400** not a JSON object, **409** its workflow is not
+published or the run could not start (the reason said).
+
+**Sending again**: `runHookAgain(runId)` starts a **new** run with the body a
+hook run was started with, the address looked up afresh — so a host's source
+gives what it says now (a notification's lines as they are today), and an
+address switched off since refuses (409). The run it repeats stays as it was.
+No secret is asked: the caller is signed in. Only for runs an address started.
+
+## A workflow the host ships: `keepWorkflow` (`lib/kept.js`)
+
+An app whose work is one fixed workflow nobody designs describes it in code
+and calls this at every start:
+
+```js
+await engine.keepWorkflow({
+  key: 'slack-notify', name: 'Send a notification',
+  trigger: { kind: 'hook' },
+  steps: [{ stepKey: 'send', actionName: 'slack-send', values: { data: '{trigger.body}', lines: '{trigger.data.lines}' },
+            transitions: [{ condition: null, mode: 'single', target: 'end_success' }] }]
+})   // → { workflow, changed }
+```
+
+It is made and published the first time, and brought back to the description
+whenever it differs (compared with keys in any order, so a restart with nothing
+changed writes nothing); an edit made another way does not survive a start. A
+trigger keeps what was minted for it (a hook's id). Runs already going keep the
+steps they started with ([Surviving a crash and a design edit](#surviving-a-crash-and-a-design-edit)).
 
 ## The clock is @xeplr/jobs (`lib/schedules.js`)
 
@@ -567,6 +618,8 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 
 | Suite | Covers |
 |---|---|
+| `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch, a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
+| `failedOutput.test.mjs` | On a real Postgres: a step that fails after part of its work keeps its error AND what it did (`err.output`, handed on by `@xeplr/actions` 2.8's `runAction`); one that fails with nothing to say keeps no output |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
 | `triggers.test.mjs` | Triggers with the real `@xeplr/jobs`, wired as a host wires it:
 - every refusal when saved
@@ -579,7 +632,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 - migration 0015 turning an old job chain into a workflow that runs, with its key and `when` arrows
 - migration 0016 repairing one converted early, and changing nothing on a second run |
 | `oneClock.test.mjs` | **No `setInterval` in the source but the lease heartbeat**, and no loop to start; on a real Postgres with the real jobs scheduler: the due-work system job kept on start, every company's, kept once; **a Wait box not woken with no clock, then woken by the due job with two schedulers running (`oneClock.child.mjs`), the step after it run once**; the due job answering in counts only |
-| `actionCatalog.test.mjs` | Ready vs placeholder detection; registered names are kebab-case; `spawnProgram` not offered; `decide` and `job-run` offered; the file steps offered, `file-delete` among them; `workflow-poll` registered but hidden; the jobs' own `workflow-scheduled` and `workflow-due` never offered as steps |
+| `actionCatalog.test.mjs` | Ready vs placeholder detection; registered names are kebab-case; `spawnProgram` not offered; `slack-send` offered and not retried after a crash; `decide` and `job-run` offered; the file steps offered, `file-delete` among them; `workflow-poll` registered but hidden; the jobs' own `workflow-scheduled` and `workflow-due` never offered as steps |
 | `waits.test.mjs` | On a real Postgres, with real files: waiting some time (parked, not woken early, woken once it passed); until a date (past wakes, ahead stays, a bare day is midnight, an unreadable one fails saying so); a file arriving in time taking the normal arrow with the file, nothing in time taking "Took too long", the run that got its file not woken again; **a wait woken by another process, and two processes at the same instant running the next step once**; a step saved as `auto` parking anyway; the `file` trigger noting what was there, starting one run per new file with `{trigger.file}`, starting none for the same files again, and refusing a trigger with no folder |
 | `stepProgress.test.mjs` | On a real Postgres: a step's numbers and log readable from outside while it runs, and the last of them once it ends, in order; a hundred reports written as the newest only; a cancel stopping the step part-way and the case ending `CANCELLED`; a cancel written by another process stopping it at its next report |
 | `polling.test.mjs` | On a real Postgres: a run parking on a step that keeps checking, the step not run on arrival; a tick finding nothing starting nothing and recording the check; each find a run of its own, with what was found and the earlier steps' outputs, linked to the listening run, which keeps waiting; a failed check recorded while it keeps listening; cancelling stopping it; an `each` arrow giving a run per file; what counts as found, and an action's own rule; a step that does not poll versioned as before |

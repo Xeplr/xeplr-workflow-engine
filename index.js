@@ -328,6 +328,15 @@ module.exports = {
   // a trigger last did.
   triggers: triggers,
   registerTrigger: triggers.registerTrigger,
+  // Another system posts to an address and a run starts (lib/hooks.js):
+  // the API's public route calls receiveHook; a host that knows its own
+  // addresses (one workflow, many senders) registers a hook source.
+  hooks: require('./lib/hooks'),
+  receiveHook: require('./lib/hooks').receive,
+  runHookAgain: require('./lib/hooks').runAgain,
+  registerHookSource: require('./lib/hooks').registerHookSource,
+  // A workflow the host ships in code and keeps as described (lib/kept.js).
+  keepWorkflow: require('./lib/kept').keepWorkflow,
   // Jobs as steps and as triggers. A host with @xeplr/jobs passes jobs'
   // onFinish to jobFinished, so a finished job starts the workflows it
   // triggers and resumes the step that started it.

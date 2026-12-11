@@ -10,6 +10,8 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - `lib/workflowRunner.js` — the run loop: `startRun()`, `walk()`, `routeAfterStep()`, `buildContext()`, `stepInput()`/`resolveTyped()`, paths/splits/`meet()`, `underLease()` (lease heartbeat), `resumeByKey()`, `recoverRun()`, `cancelRun()`, `retryRun()`, `pollStep()`, `runCheck()`, `resolveParams()`/`collectParams()`, `setConnectionResolver()`, `withConnections()` (a step's input with its saved connection resolved, for workflow-api's sample/try)
 - `lib/flows.js` — the facade the API's `/flows` routes call: `listFlows`, `createFlow`, `putFlow`, `publishFlow`, `startFlowRun`, `getRun`, `submitRun`, `listRuns`, `listWaiting`, `validateFlow()`, `toStepRows()`, `whenToCondition()`
 - `lib/triggers.js` — trigger kinds registry (`registerTrigger`, `catalog`, `validate`), `fire()`, `emit()`, `checkWatches()`, `windowFor(period, at, zone)`, `isOn()`
+- `lib/hooks.js` — `receive(hookId, body, headers)` (public address → `triggers.fire`; 404/403/400/409), `registerHookSource(fn)` (host: id → `{ workflowKey|workflowId, secret, enabled, data }`), `runAgain(runId)` (a hook run again, new run, source asked afresh), `newHookId()`; trigger kind `hook` (in `triggers.js`) mints `hookId` on save
+- `lib/kept.js` — `keepWorkflow(def, { mt })`: a host's fixed workflow by `key`, made/published/kept as described (canonical compare: jsonb reorders keys)
 - `lib/schedules.js` — jobs as the clock: `specFor(workflow)`, `sync()`/`syncLater()` (called from `models/Workflow.js` after writes, after commit), `keepDueJob()`, `DUE_JOB` (`workflow-due`, `* * * * *`, system), `jobActions` = `workflow-scheduled` + `workflow-due`
 - `lib/jobs.js` — host hooks `setJobStarter()`/`jobStarter()`, `setScheduleKeeper()`/`scheduleKeeper()`; `jobFinished(report)` (jobs' `onFinish` → resume the job-run step, fire `job` triggers), `nextJobCall()`
 - `lib/recovery.js` — `sweep()`: stale runs, expired waits, `tasks.sweepDue`/`sweepNudges`, `waits.wakeDue`, `triggers.checkWatches` (run by the `workflow-due` job)
@@ -31,6 +33,7 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - A new engine step → `lib/actions/<name>.js` + add to `LOCAL` in `lib/actionCatalog.js`
 - Offer/hide an `@xeplr/actions` builtin as a step → `lib/actionCatalog.js` → `WANTED` / `HIDDEN`
 - A new trigger kind → `lib/triggers.js` → `registerTrigger()` (or host calls it)
+- What a public hook call does / its refusals → `lib/hooks.js` → `receive()`; the route is `@xeplr/workflow-api`'s
 - Schedule → job mapping (name, inputs, timezone) → `lib/schedules.js` → `specFor()`
 - What the due sweep does → `lib/recovery.js` → `sweep()`
 - Arrow conditions / joins → `lib/conditions.js`; flow validation → `lib/flows.js` → `validateFlow()`
