@@ -47,6 +47,11 @@ console.log('\nwhat gets registered')
   check('...and is not in the wanted list either',
     !catalog.WANTED.includes('spawnProgram') && !catalog.WANTED_WITH_META.includes('spawnProgram'))
 
+  // Slack posting is offered as a step — and, since it posts, never run again
+  // by itself after a crash.
+  check('slackSend is wanted, and not safe to retry',
+    catalog.WANTED.includes('slackSend') && !catalog.SAFE_TO_RETRY.includes('slack-send'))
+
   // A wanted export that the package has not implemented yet is skipped, not
   // registered and not thrown on: the app is perfectly usable without it, and
   // refusing to start would take the product down over an action nobody may be

@@ -74,7 +74,7 @@ engine/
 │  ├─ triggers.js           what starts a workflow: manual, api, schedule, job, and more
 │  ├─ jobs.js               jobs as steps (job-run) and as triggers (jobFinished)
 │  ├─ conditions.js         an arrow's `when` compiled into its condition
-│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation and export-table included)
+│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation, export-table and slack-send included)
 │  ├─ actions/              local actions: job-run, decide, remember, recall, screen-show, approval, wait
 │  ├─ envExposed.js         WORKFLOW_ENV_EXPOSED allowlist for {env.*}
 │  └─ db.js                 connectDb + model(name) bound to workflow's own connection
