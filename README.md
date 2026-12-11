@@ -48,6 +48,8 @@ The shared `@xeplr/*` libraries (`actions`, `db`, `expression-handler`, `schema-
 | `waits` | `lib/waits.js`: `wakeDue()` — wakes every Wait step whose time, date or limit has come, and checks those waiting for a file or an email. Run by the sweep ([Waiting](#waiting-the-wait-step)) |
 | `versions` | `lib/versions.js`: `stepsForRun(run)` (the steps a run reads), `pinVersion(workflowId, steps)` |
 | `flows` | `lib/flows.js`: the flows facade (list, create, put, publish, start, submit, runs) and `touchesScreens` |
+| `receiveHook`, `registerHookSource`, `hooks` | `lib/hooks.js`: a call to `/public/hooks/<id>` starts a run; a host says which of its records an id is ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
+| `keepWorkflow(def, { mt? })` | `lib/kept.js`: a workflow the host ships in code, made, published and kept as described ([below](#a-workflow-the-host-ships-keepworkflow-libkeptjs)) |
 | `triggers`, `registerTrigger` | `lib/triggers.js`: what starts a workflow — the registry of kinds, `validate`, `emit`, `checkWatches` (the file and email watches, part of the sweep), `describe` ([Triggers](#triggers-libtriggersjs)) |
 | `conditions` | `lib/conditions.js`: `whenToCondition`, `compileTransitions` ([Conditions](#conditions-written-simply-libconditionsjs)) |
 | `jobs`, `jobFinished` | `lib/jobs.js`: jobs as steps and as triggers — `setJobStarter`, `jobFinished` ([Jobs](#jobs-as-steps-and-as-triggers-libjobsjs)) |
@@ -381,6 +383,7 @@ the same deviation — and move on when enough of them have answered.
 |---|---|---|
 | `manual` | — | someone presses Start (nothing to arm) |
 | `api` | — | another system calls the run (nothing to arm) |
+| `hook` | `secret?`; `hookId` is minted on first save and kept | another system **posts JSON to the workflow's own address**, `/public/hooks/<hookId>` (served by `@xeplr/workflow-api`), no sign-in; what was posted is `{trigger.body}` ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
 | `schedule` | `cron` (`"0 9 * * 1"`), `timezone?`, `period?` | when the cron expression is due — **a job of `@xeplr/jobs`** that starts it ([below](#the-clock-is-xeplrjobs-libschedulesjs)) |
 | `job` | `jobId`, `when`: `success` (default) \| `failed` \| `finished` | when that job finishes that way |
 | `file` | `folder`, `named?` (`*.csv`), `checkEveryMinutes?` (5) | **each new file** in the folder starts a run, with `{trigger.file}` (`name`, `path`, `size`, `modifiedAt`) |
@@ -411,6 +414,48 @@ The same rules hold for every kind:
 - **Each new file or email starts a run of its own.** What was found is remembered on the trigger's state (`seen`, the newest 500), so a file left in the folder is not started again at the next look; it is remembered before its run starts, so a run that fails is not started twice.
 - **The first look only notes what is there.** Publishing never starts a run for every file that was already waiting.
 - **A look that fails** (the mailbox is down) is recorded as a skip with the reason, and the next look tries again.
+
+## Hooks: an address another system posts to (`lib/hooks.js`)
+
+`receiveHook(hookId, body, headers)` starts a run for a call to
+`/public/hooks/<hookId>` and returns `{ runId, workflowId }` once it has
+started — the sender is not kept waiting for the run. The id is the only thing
+naming the address (no sign-in), so it is long and random (`newHookId()`, 144
+bits).
+
+**What an id belongs to**, in this order:
+1. **A host's source** — `registerHookSource(fn)`, `fn(hookId)` → `null` (not
+   mine) or `{ workflowKey | workflowId, secret?, enabled?, data? }`. One
+   workflow can then serve many addresses, each the host's own record: the
+   Slack notifier's one workflow, started for whichever notification was
+   posted to. The run gets the source's `data` as `{trigger.data}`.
+2. **A workflow's own** — a published workflow whose trigger is
+   `{ kind: 'hook', hookId, secret? }`.
+
+A `secret` is read from the `X-Hook-Secret` header, compared in constant time.
+Refusals carry `status`: **404** nothing at this address, **403** switched off
+or the wrong secret, **400** not a JSON object, **409** its workflow is not
+published or the run could not start (the reason said).
+
+## A workflow the host ships: `keepWorkflow` (`lib/kept.js`)
+
+An app whose work is one fixed workflow nobody designs describes it in code
+and calls this at every start:
+
+```js
+await engine.keepWorkflow({
+  key: 'slack-notify', name: 'Send a notification',
+  trigger: { kind: 'hook' },
+  steps: [{ stepKey: 'send', actionName: 'slack-send', values: { data: '{trigger.body}', lines: '{trigger.data.lines}' },
+            transitions: [{ condition: null, mode: 'single', target: 'end_success' }] }]
+})   // → { workflow, changed }
+```
+
+It is made and published the first time, and brought back to the description
+whenever it differs (compared with keys in any order, so a restart with nothing
+changed writes nothing); an edit made another way does not survive a start. A
+trigger keeps what was minted for it (a hook's id). Runs already going keep the
+steps they started with ([Surviving a crash and a design edit](#surviving-a-crash-and-a-design-edit)).
 
 ## The clock is @xeplr/jobs (`lib/schedules.js`)
 
@@ -567,6 +612,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 
 | Suite | Covers |
 |---|---|
+| `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch, a removed source answering for nothing |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
 | `triggers.test.mjs` | Triggers with the real `@xeplr/jobs`, wired as a host wires it:
 - every refusal when saved
