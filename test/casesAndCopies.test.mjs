@@ -75,6 +75,9 @@ try {
     first = started.case
     check('starts on the default, waiting on D1', started.started && first.workflowId === defaultId && first.status === 'open' &&
       first.currentSteps.length === 1 && first.currentSteps[0].stepKey === 'd1' && first.currentSteps[0].screen === 'd1_team' && first.ownerUserId === 'owner1', first)
+    // The step run's date is a `timestamp` without zone (UTC wall clock): on a
+    // server east of UTC it was read hours early. Run with TZ=Asia/Kolkata.
+    check('the step is current since just now, whatever the server\'s time zone', Math.abs(Date.parse(first.currentSteps[0].since) - Date.now()) < 60000, first.currentSteps[0])
     const view = await flows.getRun(first.runId)
     check('its step opens on the record (given.recordId)', view.given && view.given.recordId === 'c1', view.given)
     const again = await cases.start({ subjectType: 'complaint', subjectId: 'c1', flowKey: KEY }, { user: OWNER })
