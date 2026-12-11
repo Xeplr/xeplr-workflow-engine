@@ -18,6 +18,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 
+// A DATA ROOT of its own when run alone (the commit gate runs each file with
+// node --test, not through test/run.mjs): the inbox lives in the tenant's folder.
+if (!process.env.XEPLR_DATA_DIR) {
+  const { mkdtempSync, realpathSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  process.env.XEPLR_DATA_DIR = realpathSync(mkdtempSync(path.join(tmpdir(), 'xeplr-wf-data-')))
+}
+
 const PG = process.env.WORKFLOW_TEST_PG ? JSON.parse(process.env.WORKFLOW_TEST_PG) : null
 if (!PG) {
   console.log('  skipped — set WORKFLOW_TEST_PG to run against Postgres')

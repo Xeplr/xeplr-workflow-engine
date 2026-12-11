@@ -113,6 +113,34 @@ try {
   err = await refusal(engine.receiveHook('cccccccccccccccccccccccc', { a: 1 }, {}))
   check('an address the host switched off refuses (403)', err && err.status === 403)
   check('the workflow\'s own address still works beside the sources', Boolean((await engine.receiveHook(k1.workflow.trigger.hookId, { a: 1 }, {})).runId))
+
+  console.log('\nan address with its own API key and secret')
+  const key = engine.hooks.newApiKey()
+  const secret = engine.hooks.newApiSecret()
+  check('a new key and secret: URL-safe, long, and different each time', /^hk_[A-Za-z0-9_-]{24}$/.test(key) && /^[A-Za-z0-9_-]{43}$/.test(secret) && engine.hooks.newApiSecret() !== secret, [key, secret])
+  mine.dddddddddddddddddddddddd = { apiKey: key, secretHash: engine.hooks.hashSecret(secret), data: { notification: 'Keyed' } }
+  mine.eeeeeeeeeeeeeeeeeeeeeeee = { apiKey: 'hk_plain', secret: 'plain-secret' }
+  const keyed = [
+    ['no key or secret', {}],
+    ['the key alone', { 'x-api-key': key }],
+    ['the right key, a wrong secret', { 'x-api-key': key, 'x-api-secret': 'nope' }],
+    ['a wrong key, the right secret', { 'x-api-key': 'hk_nope', 'x-api-secret': secret }],
+    ['the secret\'s hash instead of the secret', { 'x-api-key': key, 'x-api-secret': engine.hooks.hashSecret(secret) }],
+    ['the secret as X-Hook-Secret', { 'x-hook-secret': secret }]
+  ]
+  for (const [name, headers] of keyed) {
+    const e = await refusal(engine.receiveHook('dddddddddddddddddddddddd', { a: 1 }, headers))
+    check('refused (401, not saying which): ' + name, e && e.status === 401 && e.code === 'HOOK_UNAUTHORIZED' && !/secret does not|key does not/.test(e.message), e && { status: e.status, message: e.message })
+  }
+  got.length = 0
+  const rk = await engine.receiveHook('dddddddddddddddddddddddd', { awb: 'K1' }, { 'x-api-key': key, 'x-api-secret': secret })
+  await finished(rk.runId)
+  check('the key and the secret (kept only as its hash) let the call through', Boolean(rk.runId) && got[0] && got[0].data.notification === 'Keyed', got[0])
+  check('a source may keep the secret itself too', Boolean((await engine.receiveHook('eeeeeeeeeeeeeeeeeeeeeeee', { a: 1 }, { 'x-api-key': 'hk_plain', 'x-api-secret': 'plain-secret' })).runId))
+  mine.ffffffffffffffffffffffff = { apiKey: 'hk_lonely' }
+  err = await refusal(engine.receiveHook('ffffffffffffffffffffffff', { a: 1 }, { 'x-api-key': 'hk_lonely' }))
+  check('a source that gives a key with no secret is a mistake, not an open door', err && !err.status && /no secret/.test(err.message), err && err.message)
+  delete mine.ffffffffffffffffffffffff
   console.log('\nsent again')
   mine.aaaaaaaaaaaaaaaaaaaaaaaa.data = { notification: 'Shipping', lines: 3 }
   got.length = 0
