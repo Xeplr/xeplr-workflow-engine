@@ -74,7 +74,7 @@ engine/
 │  ├─ triggers.js           what starts a workflow: manual, api, schedule, job, and more
 │  ├─ jobs.js               jobs as steps (job-run) and as triggers (jobFinished)
 │  ├─ conditions.js         an arrow's `when` compiled into its condition
-│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation, export-table and slack-send included)
+│  ├─ actionCatalog.js      whitelist of @xeplr/actions built-ins + local actions (data-operation, export-table, slack-send and notify included; notify's slack sender registered, not offered)
 │  ├─ actions/              local actions: job-run, decide, remember, recall, screen-show, approval, wait
 │  ├─ envExposed.js         WORKFLOW_ENV_EXPOSED allowlist for {env.*}
 │  └─ db.js                 connectDb + model(name) bound to workflow's own connection
@@ -425,16 +425,27 @@ bits).
 
 **What an id belongs to**, in this order:
 1. **A host's source** — `registerHookSource(fn)`, `fn(hookId)` → `null` (not
-   mine) or `{ workflowKey | workflowId, secret?, enabled?, data? }`. One
+   mine) or `{ workflowKey | workflowId, apiKey?, secret? | secretHash?, enabled?, data? }`. One
    workflow can then serve many addresses, each the host's own record: the
    Slack notifier's one workflow, started for whichever notification was
    posted to. The run gets the source's `data` as `{trigger.data}`.
 2. **A workflow's own** — a published workflow whose trigger is
    `{ kind: 'hook', hookId, secret? }`.
 
-A `secret` is read from the `X-Hook-Secret` header, compared in constant time.
-Refusals carry `status`: **404** nothing at this address, **403** switched off
-or the wrong secret, **400** not a JSON object, **409** its workflow is not
+**Who may call**, compared in constant time either way:
+- **An API key and secret** — a source that gives `apiKey` (with `secret`, or
+  only `secretHash`) makes the address work like an API with its own
+  credentials: the caller sends **`X-Api-Key`** and **`X-Api-Secret`**, both
+  checked every time (a wrong one is refused without saying which). A host
+  that keeps only `hashSecret(secret)` (SHA-256, hex) never holds the secret:
+  it is shown once and can only be made anew. `newApiKey()` (`hk_…`) and
+  `newApiSecret()` (256 bits) make them (`engine.hooks`). A source that gives
+  a key with no secret is an error, never an open address.
+- **A secret alone** — `secret` or `secretHash` with no key (and a workflow's
+  own trigger `secret`) is read from the **`X-Hook-Secret`** header.
+
+Refusals carry `status`: **404** nothing at this address, **401** API key or
+secret missing or wrong, **403** switched off or the wrong `X-Hook-Secret`, **400** not a JSON object, **409** its workflow is not
 published or the run could not start (the reason said).
 
 **Sending again**: `runHookAgain(runId)` starts a **new** run with the body a
@@ -618,7 +629,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 
 | Suite | Covers |
 |---|---|
-| `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch, a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
+| `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch; an address with its own API key and secret (kept as a hash, or plain): refused 401 for no key, the key alone, either wrong, the hash sent, the secret as X-Hook-Secret; a key with no secret is an error; a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
 | `failedOutput.test.mjs` | On a real Postgres: a step that fails after part of its work keeps its error AND what it did (`err.output`, handed on by `@xeplr/actions` 2.8's `runAction`); one that fails with nothing to say keeps no output |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
 | `triggers.test.mjs` | Triggers with the real `@xeplr/jobs`, wired as a host wires it:
@@ -632,7 +643,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 - migration 0015 turning an old job chain into a workflow that runs, with its key and `when` arrows
 - migration 0016 repairing one converted early, and changing nothing on a second run |
 | `oneClock.test.mjs` | **No `setInterval` in the source but the lease heartbeat**, and no loop to start; on a real Postgres with the real jobs scheduler: the due-work system job kept on start, every company's, kept once; **a Wait box not woken with no clock, then woken by the due job with two schedulers running (`oneClock.child.mjs`), the step after it run once**; the due job answering in counts only |
-| `actionCatalog.test.mjs` | Ready vs placeholder detection; registered names are kebab-case; `spawnProgram` not offered; `slack-send` offered and not retried after a crash; `decide` and `job-run` offered; the file steps offered, `file-delete` among them; `workflow-poll` registered but hidden; the jobs' own `workflow-scheduled` and `workflow-due` never offered as steps |
+| `actionCatalog.test.mjs` | Ready vs placeholder detection; registered names are kebab-case; `spawnProgram` not offered; `slack-send` and `notify` offered and not retried after a crash; notify's `slack` sender registered but not offered; `decide` and `job-run` offered; the file steps offered, `file-delete` among them; `workflow-poll` registered but hidden; the jobs' own `workflow-scheduled` and `workflow-due` never offered as steps |
 | `waits.test.mjs` | On a real Postgres, with real files: waiting some time (parked, not woken early, woken once it passed); until a date (past wakes, ahead stays, a bare day is midnight, an unreadable one fails saying so); a file arriving in time taking the normal arrow with the file, nothing in time taking "Took too long", the run that got its file not woken again; **a wait woken by another process, and two processes at the same instant running the next step once**; a step saved as `auto` parking anyway; the `file` trigger noting what was there, starting one run per new file with `{trigger.file}`, starting none for the same files again, and refusing a trigger with no folder |
 | `stepProgress.test.mjs` | On a real Postgres: a step's numbers and log readable from outside while it runs, and the last of them once it ends, in order; a hundred reports written as the newest only; a cancel stopping the step part-way and the case ending `CANCELLED`; a cancel written by another process stopping it at its next report |
 | `polling.test.mjs` | On a real Postgres: a run parking on a step that keeps checking, the step not run on arrival; a tick finding nothing starting nothing and recording the check; each find a run of its own, with what was found and the earlier steps' outputs, linked to the listening run, which keeps waiting; a failed check recorded while it keeps listening; cancelling stopping it; an `each` arrow giving a run per file; what counts as found, and an action's own rule; a step that does not poll versioned as before |

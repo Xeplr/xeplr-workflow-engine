@@ -52,6 +52,11 @@ console.log('\nwhat gets registered')
   check('slackSend is wanted, and not safe to retry',
     catalog.WANTED.includes('slackSend') && !catalog.SAFE_TO_RETRY.includes('slack-send'))
 
+  // notify is a step; its slack sender is registered (notify calls it by
+  // name) but, being a function with an `event`, never offered as a step.
+  check('notify is offered, and not safe to retry', actions.has('notify') && catalog.catalog().some((a) => a.name === 'notify') && !catalog.SAFE_TO_RETRY.includes('notify'))
+  check('...its slack sender is registered, not offered as a step', actions.has('notify-slack') && !catalog.catalog().some((a) => a.name === 'notify-slack') && actions.senders().some((s) => s.name === 'slack'))
+
   // A wanted export that the package has not implemented yet is skipped, not
   // registered and not thrown on: the app is perfectly usable without it, and
   // refusing to start would take the product down over an action nobody may be
@@ -99,8 +104,10 @@ console.log('\nregistering twice')
 console.log('\nwhat the UI is handed')
 {
   const rows = catalog.catalog()
-  check('one row per registered action, less the hidden ones and the jobs\' own two',
-    rows.length === actions.list().length - catalog.HIDDEN.length - 2)
+  // Functions with an `event` (notify's senders) are registered, never offered.
+  const withEvent = actions.list().filter((a) => a.event).length
+  check('one row per registered action, less the hidden ones, the jobs\' own two and the event functions',
+    rows.length === actions.list().length - catalog.HIDDEN.length - 2 - withEvent, { rows: rows.length, all: actions.list().length, withEvent })
   check('each has a name', rows.every((r) => typeof r.name === 'string' && r.name))
   // THE SCHEMA IS THE POINT — see the note in actionCatalog.js.
   check('each carries its input schema', rows.every((r) => Array.isArray(r.inputSchema)))
