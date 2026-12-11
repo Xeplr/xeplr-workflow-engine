@@ -113,6 +113,24 @@ try {
   err = await refusal(engine.receiveHook('cccccccccccccccccccccccc', { a: 1 }, {}))
   check('an address the host switched off refuses (403)', err && err.status === 403)
   check('the workflow\'s own address still works beside the sources', Boolean((await engine.receiveHook(k1.workflow.trigger.hookId, { a: 1 }, {})).runId))
+  console.log('\nsent again')
+  mine.aaaaaaaaaaaaaaaaaaaaaaaa.data = { notification: 'Shipping', lines: 3 }
+  got.length = 0
+  const again = await engine.runHookAgain(r2.runId)
+  await finished(again.runId)
+  check('a hook run started again is a new run of the same workflow', again.runId !== r2.runId && again.workflowId === k1.workflow.id && again.again === r2.runId)
+  check('…with the same body, and what the host says now', same(got[0] && got[0].body, { awb: 'X1' }) && got[0].data.lines === 3, got[0])
+  check('…and the run it repeats is left as it was', (await Run.query().findById(r2.runId)).status === 'success')
+  mine.aaaaaaaaaaaaaaaaaaaaaaaa.enabled = false
+  err = await refusal(engine.runHookAgain(r2.runId))
+  check('an address switched off since is not sent again (409)', err && err.status === 409 && /turned off/.test(err.message))
+  mine.aaaaaaaaaaaaaaaaaaaaaaaa.enabled = true
+  err = await refusal(engine.runHookAgain('nope'))
+  check('no such run (404)', err && err.status === 404)
+  const manual = await engine.runner.startRun(k1.workflow.id, {}, { trigger: 'manual' })
+  err = await refusal(engine.runHookAgain(manual.id))
+  check('a run no address started is not "sent again" (409)', err && err.status === 409)
+
   off()
   err = await refusal(engine.receiveHook('aaaaaaaaaaaaaaaaaaaaaaaa', { a: 1 }, {}))
   check('a source removed answers for nothing', err && err.status === 404)

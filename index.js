@@ -333,6 +333,7 @@ module.exports = {
   // addresses (one workflow, many senders) registers a hook source.
   hooks: require('./lib/hooks'),
   receiveHook: require('./lib/hooks').receive,
+  runHookAgain: require('./lib/hooks').runAgain,
   registerHookSource: require('./lib/hooks').registerHookSource,
   // A workflow the host ships in code and keeps as described (lib/kept.js).
   keepWorkflow: require('./lib/kept').keepWorkflow,
