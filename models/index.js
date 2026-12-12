@@ -19,6 +19,7 @@ var WorkflowVersion = require('./WorkflowVersion');
 var WorkflowRunSplit = require('./WorkflowRunSplit');
 var WorkflowRunArrival = require('./WorkflowRunArrival');
 var WorkflowTask = require('./WorkflowTask');
+var WorkflowCase = require('./WorkflowCase');
 
 module.exports = {
   Company: Company,
@@ -35,5 +36,6 @@ module.exports = {
   WorkflowVersion: WorkflowVersion,
   WorkflowRunSplit: WorkflowRunSplit,
   WorkflowRunArrival: WorkflowRunArrival,
-  WorkflowTask: WorkflowTask
+  WorkflowTask: WorkflowTask,
+  WorkflowCase: WorkflowCase
 };

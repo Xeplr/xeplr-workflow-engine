@@ -55,8 +55,8 @@ class WorkflowStep extends BaseModel {
     };
   }
 
-  $beforeInsert() {
-    super.$beforeInsert();
+  $beforeInsert(queryContext) {
+    super.$beforeInsert(queryContext);
     if (!this.kind) this.kind = 'auto';
     if (!this.onError) this.onError = 'stop';
     this.waitsAlways();

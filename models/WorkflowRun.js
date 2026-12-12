@@ -43,8 +43,8 @@ class WorkflowRun extends BaseModel {
     };
   }
 
-  $beforeInsert() {
-    super.$beforeInsert();
+  $beforeInsert(queryContext) {
+    super.$beforeInsert(queryContext);
     if (!this.status) this.status = 'queued';
     if (!this.trigger) this.trigger = 'manual';
   }
