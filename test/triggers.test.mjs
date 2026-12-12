@@ -236,6 +236,10 @@ try {
     check('saving the workflow again keeps it paused, under its new name', kept.status === 'pause' && /renamed/.test(kept.name), kept)
     await Job.query().findById(sched.id).patch({ status: 'ready', nextRunAt: new Date(Date.now() - 1000).toISOString() })
     check('resumed: it starts again', Boolean(await until(async () => (await runsOf(sched.id)).length === 2)))
+    // Let that run finish before moving the schedule: a job finishing writes
+    // nextRunAt from the cron it started with (@xeplr/jobs), so a move made
+    // while it is still running would be undone by it.
+    await until(async () => { const j = await Job.query().findById(sched.id); return j && !j.running })
 
     console.log('\nthe job follows the workflow')
     await Workflow.query().findById(sched.id).patch({ trigger: { kind: 'schedule', cron: '15 6 * * *', timezone: 'Europe/London' } })
