@@ -222,7 +222,9 @@ per approver). Machine waits — an email link, a job — stay key-only.
   `order` — `together` (default) or `inTurn` (the next approver's task opens
   when the one before approves); `onReject` — `stop` (default, the first
   reject decides) or `collect`. `need`, `order` and `onReject` carry
-  `options` with labels, so a designer shows dropdowns. Then `title`; `notSame`;
+  `options` with labels, so a designer shows dropdowns. Then `title`; `notSame`
+  (marked `pickSteps`: a designer ticks the flow's steps, stored as their keys
+  separated by commas);
   `reminders` (below). Its output, for its arrows and for a meeting
   point after it: `{ decision: 'approved'|'rejected', approved, rejected,
   answers: [{ by, role, decision, comment, at }] }`. It is the meeting point's
