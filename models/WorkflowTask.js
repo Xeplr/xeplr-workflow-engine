@@ -25,6 +25,9 @@ class WorkflowTask extends BaseModel {
         assigneeUserId: { type: ['string', 'null'], maxLength: 25 },
         assigneeRole: { type: ['string', 'null'], maxLength: 128 },
         assigneeEmail: { type: ['string', 'null'], maxLength: 320 },
+        // A person the host resolved from the step's rule, as a list shows them (0030).
+        assigneeName: { type: ['string', 'null'], maxLength: 255 },
+        caseId: { type: ['string', 'null'], maxLength: 25 },
         status: { type: 'string', enum: ['queued', 'open', 'claimed', 'done', 'withdrawn'] },
         claimedBy: { type: ['string', 'null'], maxLength: 25 },
         claimedAt: { type: ['string', 'null'] },

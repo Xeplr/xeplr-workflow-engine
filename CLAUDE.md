@@ -18,6 +18,7 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - `lib/jobs.js` — host hooks `setJobStarter()`/`jobStarter()`, `setScheduleKeeper()`/`scheduleKeeper()`; `jobFinished(report)` (jobs' `onFinish` → resume the job-run step, fire `job` triggers), `nextJobCall()`
 - `lib/recovery.js` — `sweep()`: stale runs, expired waits, `tasks.sweepDue`/`sweepNudges`, `waits.wakeDue`, `triggers.checkWatches` (run by the `workflow-due` job)
 - `lib/tasks.js` — inbox and approvals: `listMine`, `claim`, `release`, `answer`, `answerApproval`, `reassign`, `afterPark`, `sweepDue`, `sweepNudges`, `setTaskHook()` (host's `onTask`)
+- `lib/notices.js` — every message as a row (`workflow_notices`): `queue`, `sweep` (delivers via host `deliverNotice`, retries, holds, drops), `list`, `retry`; `setDeliver`
 - `lib/waits.js` (`wakeDue`), `lib/conditions.js` (arrow `when` → condition, `compileJoin`), `lib/versions.js` (`pinVersion`, `stepsForRun`), `lib/stepReport.js` (`open()` → `onProgress`/`log`/`signal`, `abortRun()`), `lib/envExposed.js` (env names a step may read), `lib/actionCatalog.js` (`registerAll()`: `WANTED` builtins incl. `notify` + its senders `notifySlack`, `notifyEmail`, `notifyApi` (event `notify` → registered, never in `catalog()`; skipped when the installed actions lacks one), `LOCAL`, `HIDDEN`, `JOB_ONLY`)
 - `lib/actions/` — engine-own actions: `approval`, `decide`, `job-run`, `remember`/memory, `wait`, `screen-show`, `workflow-poll` (hidden)
 - `lib/db.js` — `connectDb()` (secondary connection, `bind:false`), `model(name)`; `db/xcfgSetup.js` — `xeplr_configs` meta store
@@ -41,6 +42,8 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - Arrow conditions / joins → `lib/conditions.js`; flow validation → `lib/flows.js` → `validateFlow()`
 - Step input templating / typed values → `lib/workflowRunner.js` → `buildContext()`, `resolveTyped()`
 - Approvals, reminders, escalation → `lib/tasks.js`
+- Who a case step is for (`assign`, host `resolveAssignees`), its due date (`leadTime`), all / in turn → `lib/tasks.js` (`afterPark`, `finishPart`); `doneWhen` / `needs` → `lib/flows.js` (`checkDone`, `validateFlow`, `caseSettingsOf`)
+- How a message is delivered, retried, held or dropped → `lib/notices.js`
 - Lease timing → `startEngine({lease})` → `workflowRunner.setLeaseTiming()`
 - New table/column → new `migrations/00NN_*.sql` + its model
 
