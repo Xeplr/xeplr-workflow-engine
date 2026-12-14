@@ -14,6 +14,7 @@ var recovery = require('./lib/recovery');
 var schedules = require('./lib/schedules');
 var versions = require('./lib/versions');
 var tasks = require('./lib/tasks');
+var notices = require('./lib/notices');
 var xcfgSetup = require('./db/xcfgSetup');
 
 // THE WORKFLOW ENGINE — everything that runs a workflow, with no HTTP in it:
@@ -66,6 +67,16 @@ var TENANT_MIGRATIONS_DIR = path.join(__dirname, 'migrations-tenants');
  *   opens ('created'), passes its dueAt ('due'), is escalated ('escalated') or
  *   reassigned ('reassigned'), so the host can notify people. The engine knows
  *   a role's name, not its members' addresses.
+ * @param {Function} [config.resolveAssignees] - async (rule, ctx) → [{ userId,
+ *   email, name }]: who a step's `assign` rule names now, for this case — "the
+ *   owner", "the Controller at this plant", "the D1 team". The engine never
+ *   reads the sign-in tables. Pass it in every process that runs flows.
+ * @param {Function} [config.deliverNotice] - async (notice) → { sentTo } |
+ *   { nobody: true, reason }: send one notice (lib/notices.js) — a task
+ *   assigned, reminded, escalated, overdue, nobody to send to, undelivered.
+ *   Throw to have it retried (err.held: cannot send at all yet, wait without
+ *   counting). Set, every message is a row delivered by the sweep and never
+ *   lost; pass it in every process that runs jobs.
  * @param {object} [config.lease] - { leaseMs, renewMs }: how long a process
  *   holds a run it is moving (default 2 min, renewed every 30 s). A run is
  *   recovered only after its lease has passed, so this is also how long a
@@ -211,6 +222,8 @@ async function startEngine(config) {
 
   if (config.lease) workflowRunner.setLeaseTiming(config.lease);
   if (config.onTask !== undefined) tasks.setTaskHook(config.onTask);
+  if (config.resolveAssignees !== undefined) tasks.setAssigneeResolver(config.resolveAssignees);
+  if (config.deliverNotice !== undefined) notices.setDeliver(config.deliverNotice);
 
   // NO TIMER HERE. The jobs scheduler is the one clock: schedules are jobs,
   // and the due work is the system job kept now (idempotent — every start
@@ -363,6 +376,7 @@ module.exports = {
   waits: require('./lib/waits'),
   // What people answer: the inbox, claim, answer, reassign (lib/tasks.js).
   tasks: tasks,
+  notices: notices,
   versions: versions,
   xcfgSetup: xcfgSetup,
   auth: require('./lib/auth')

@@ -304,6 +304,69 @@ reminders: {
   the sweep never reads it again — no reminder after a decision, and nothing
   to take down.
 
+### More than one reminder, from the due date, and levels (5.4)
+
+```js
+reminders: {
+  from: 'due',                                   // counted from the due date (a step's leadTime); default 'open'
+  remind: [{ after: 1, unit: 'days', cc: [{ kind: 'owner' }] }],
+  repeat: { every: 3, unit: 'days', times: 10 }, // then again every 3 days until done (default at most 50)
+  escalate: [                                    // a list is levels, each once, in time order
+    { after: 2, unit: 'days', to: { kind: 'role', value: 'Controller', scope: 'plant' } },
+    { after: 5, unit: 'days', to: { kind: 'role', value: 'Plant Head' }, cc: [{ kind: 'role', value: 'Management', scope: 'client' }] }
+  ]
+}
+```
+
+`to` and `cc` name a role (`scope` plant or client), a person (an email or a
+user id), a value from an earlier step, or `owner` — whoever raised the case.
+A repeat is counted from when the last one went, so a server down for a week
+sends one reminder, not seven. An escalation goes to whom it names, with its
+CC and the person it was waiting on copied. One escalation (an object) is kept
+as it always was.
+
+## People on a case's steps, done checks, the order of steps (5.4)
+
+A step of a flow (`lib/flows.js`) can say, beside its screen:
+
+| setting | what it does |
+|---|---|
+| `assign` | `{ who: [{ kind, value, scope }], mode }` — `kind` `owner`, `role` (`scope` `plant` or `client`), `field` (people named on the record, e.g. its D1 team) or `person`. The host turns it into people (`config.resolveAssignees(rule, { case, runId, stepKey, mt })` → `[{ userId, email, name }]`); the engine never reads the sign-in tables. One task each, with the person's name. `mode`: `any` (one of them; the rest withdrawn), `all` (each does their part, the step goes on after the last — `submitRun` answers `waitingForOthers`), `inTurn` (the next opens when the one before is done). Nobody found: the task opens for the rule's role and a `nobody` notice says so — never silent. |
+| `leadTime` | `{ after, unit }` — the task is due that long after it opens; `reminders.from: 'due'` counts from it. |
+| `doneWhen` | a registered function, `event: 'stepComplete'`, asked on submit with `{ values, recordId, step, runId, action, case, user }`. It answers `true`, `false`, a sentence, or `{ done, message, missing }`; anything but done is refused **422 `STEP_NOT_DONE`** with its words and `details.missing`. One that throws refuses too. Publishing refuses a name nobody registered, or one written for another event. |
+| `needs` | step keys that must be done first. Publishing refuses a flow with a way to the step that does not pass them, by name — any order is allowed (D4 before D2), an impossible one is not (D5 before D4). |
+
+Only the people named (or given it by an escalation, or a Super Admin) submit
+a step with `assign`; anyone else hears whom it is for, or that it is not their
+turn yet.
+
+## Notices: every message a row, none missed (`lib/notices.js`, 5.4)
+
+With `config.deliverNotice`, each thing worth telling someone — a task
+assigned, reminded, escalated, overdue, a step nobody fits, a notice that could
+not be delivered — is written to `workflow_notices` when it happens, and the
+sweep (the `workflow-due` job, every minute) hands it to the host:
+
+```js
+deliverNotice: async (notice) => {          // { event, to, cc, info, caseId, stepKey, taskId, mt, … }
+  // turn roles and the owner into people, send the email / push
+  return { sentTo: ['rahul@acme.com'] }     // or { nobody: true, reason }
+}                                           // throw: tried again; err.held = true: cannot send at all yet
+```
+
+| what happens | the notice |
+|---|---|
+| delivered | `sent`, with `sentTo` and `sentAt` |
+| the host throws | tried again at 5 min, 15 min, 1 h, 3 h, 6 h, 12 h, 24 h; then `failed`, and an `undelivered` notice (to `{ role: 'admin' }`) says what and why |
+| `err.held` (mail not set up) | `held`, tried every 15 minutes without using up its tries — out as soon as it can |
+| the host finds nobody | `nobody`, and a `nobody` notice for an admin |
+| the task is answered first | its reminders and escalations still waiting are `dropped` |
+
+Unique per task, event and occurrence (`dedupeKey`), and claimed with a
+conditional update, so two processes send it once. `notices.list({ status,
+caseId })` and `notices.retry(id)` are for an admin screen. `onTask` is still
+told everything, as before.
+
 ## Parallel paths and meeting points
 
 One case can wait on several things at once — QA and production signing off
@@ -631,6 +694,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 
 | Suite | Covers |
 |---|---|
+| `casePeople.test.mjs` | On a real Postgres: publish refuses a step reachable without what it `needs` and an unregistered or wrong `doneWhen`; `assign` → one named task per person the host resolves (any / all / in turn), someone else refused by name, nobody found said in a notice; `doneWhen` refusing 422 with its words; `leadTime` → due; reminders from the due date, repeating, escalation levels with CC; notices sent, retried, held, failed → undelivered, nobody, deduped, dropped once answered |
 | `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch; an address with its own API key and secret (kept as a hash, or plain): refused 401 for no key, the key alone, either wrong, the hash sent, the secret as X-Hook-Secret; a key with no secret is an error; a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
 | `failedOutput.test.mjs` | On a real Postgres: a step that fails after part of its work keeps its error AND what it did (`err.output`, handed on by `@xeplr/actions` 2.8's `runAction`); one that fails with nothing to say keeps no output |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
