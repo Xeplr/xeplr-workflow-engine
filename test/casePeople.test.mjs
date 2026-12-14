@@ -282,6 +282,7 @@ try {
     const allEsc = await Notice.query().where({ runId: c.runId, event: 'escalated' })
     check('a step for two people escalates ONCE — both of them in CC', allEsc.length === 1 &&
       allEsc[0].cc.some((x) => x.userId === 'rahul') && allEsc[0].cc.some((x) => x.userId === 'asha'), allEsc.map((x) => [x.taskId, x.cc]))
+    check('...saying, by name, who it waited on', /Rahul/.test(allEsc[0].info.from) && /Asha/.test(allEsc[0].info.from), allEsc[0].info)
     const ashaTask = (await tasksOf(c.runId)).find((t) => t.assigneeUserId === 'asha')
     const ashaKept = await Task.query().findById(ashaTask.id)
     check('...and each task still takes the change: the Plant Head may answer Asha\'s too', ashaKept.alsoFor.some((a) => a.role === 'Plant Head') &&
