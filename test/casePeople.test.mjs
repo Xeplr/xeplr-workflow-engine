@@ -123,6 +123,23 @@ try {
     check('a lead time of nothing is refused on save', bad && bad.code === 'FLOW_INVALID', bad && bad.message)
   })
 
+  console.log('\na flow in use changes only to something that could be published')
+  await at(async () => {
+    await flow('live', [step('d1', 'd2'), step('d2', 'end_success')])
+    const running = await startCase('live')
+    const bad = await refusal(flows.putFlow('live', { steps: [step('d1', 'nowhere')] }))
+    check('a change publish would refuse is refused, with its reasons', bad && bad.code === 'FLOW_INVALID' && /in use/.test(bad.message) &&
+      JSON.stringify(bad.details).includes('nowhere'), bad && [bad.code, bad.message])
+    check('...and the flow is as it was', (await flows.getFlow('live')).steps.length === 2)
+    const changed = await flows.putFlow('live', { steps: [step('d1', 'd3', { leadTime: { after: 2, unit: 'days' } }), step('d3', 'end_success')] })
+    check('a good change is saved, still published', changed.status === 'published' && changed.steps[1].stepKey === 'd3' && changed.steps[0].leadTime.after === 2, changed)
+    const fresh = await startCase('live')
+    const freshTask = (await tasksOf(fresh.runId))[0]
+    check('a new case follows it at once', freshTask && freshTask.dueAt, freshTask)
+    const old = await flows.submitRun(running.runId, { values: {} }, { user: OWNER })
+    check('a case already running keeps the steps it started with', old.status === 'waiting' && old.stepKey === 'd2', old)
+  })
+
   console.log('\npeople from a rule — any one of them')
   await at(async () => {
     await flow('anyone', [step('pca', 'end_success', {
