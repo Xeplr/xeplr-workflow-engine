@@ -340,6 +340,12 @@ Only the people named (or given it by an escalation, or a Super Admin) submit
 a step with `assign`; anyone else hears whom it is for, or that it is not their
 turn yet.
 
+**Changing a flow in use** (5.4): `putFlow` on a published flow saves only
+what `publishFlow` would accept — refused otherwise (400 `FLOW_INVALID`, every
+reason, the flow unchanged). Saved, it stays published: new cases follow it at
+once, cases already running keep the steps they started with
+(`lib/versions.js`). The steps are replaced in one transaction.
+
 ## Notices: every message a row, none missed (`lib/notices.js`, 5.4)
 
 With `config.deliverNotice`, each thing worth telling someone — a task
@@ -694,7 +700,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 
 | Suite | Covers |
 |---|---|
-| `casePeople.test.mjs` | On a real Postgres: publish refuses a step reachable without what it `needs` and an unregistered or wrong `doneWhen`; `assign` → one named task per person the host resolves (any / all / in turn), someone else refused by name, nobody found said in a notice; `doneWhen` refusing 422 with its words; `leadTime` → due; reminders from the due date, repeating, escalation levels with CC; notices sent, retried, held, failed → undelivered, nobody, deduped, dropped once answered |
+| `casePeople.test.mjs` | On a real Postgres: a published flow takes only a change that could be published, new cases follow it, running ones keep theirs; publish refuses a step reachable without what it `needs` and an unregistered or wrong `doneWhen`; `assign` → one named task per person the host resolves (any / all / in turn), someone else refused by name, nobody found said in a notice; `doneWhen` refusing 422 with its words; `leadTime` → due; reminders from the due date, repeating, escalation levels with CC; notices sent, retried, held, failed → undelivered, nobody, deduped, dropped once answered |
 | `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch; an address with its own API key and secret (kept as a hash, or plain): refused 401 for no key, the key alone, either wrong, the hash sent, the secret as X-Hook-Secret; a key with no secret is an error; a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
 | `failedOutput.test.mjs` | On a real Postgres: a step that fails after part of its work keeps its error AND what it did (`err.output`, handed on by `@xeplr/actions` 2.8's `runAction`); one that fails with nothing to say keeps no output |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
