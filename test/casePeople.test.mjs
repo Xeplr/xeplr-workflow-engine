@@ -279,6 +279,16 @@ try {
     check('two days later: reminded again', r.length === 2, r.length)
     check('...and escalated to the Plant Head, Management and Rahul in CC', esc.length === 1 && esc[0].to[0].role === 'Plant Head' &&
       esc[0].cc.some((x) => x.role === 'Management' && x.scope === 'client') && esc[0].cc.some((x) => x.userId === 'rahul'), esc.map((x) => [x.to, x.cc]))
+    const allEsc = await Notice.query().where({ runId: c.runId, event: 'escalated' })
+    check('a step for two people escalates ONCE — both of them in CC', allEsc.length === 1 &&
+      allEsc[0].cc.some((x) => x.userId === 'rahul') && allEsc[0].cc.some((x) => x.userId === 'asha'), allEsc.map((x) => [x.taskId, x.cc]))
+    const ashaTask = (await tasksOf(c.runId)).find((t) => t.assigneeUserId === 'asha')
+    const ashaKept = await Task.query().findById(ashaTask.id)
+    check('...and each task still takes the change: the Plant Head may answer Asha\'s too', ashaKept.alsoFor.some((a) => a.role === 'Plant Head') &&
+      ashaKept.history.some((h) => h.what === 'escalated'), ashaKept.alsoFor)
+    const sr = await engine.db.model('WorkflowStepRun').unscopedQuery().findById(rahulTask.stepRunId)
+    const lines = (sr.log || []).filter((l) => /Also given to/.test(typeof l === 'string' ? l : l.message || ''))
+    check('...said once on the step, naming who it waited on', lines.length === 1 && /Rahul, Asha|Asha, Rahul/.test(JSON.stringify(lines[0])), sr.log)
     const kept = await Task.query().findById(rahulTask.id)
     check('the Plant Head may answer it too', kept.alsoFor.some((a) => a.role === 'Plant Head'), kept.alsoFor)
     await tasks.sweepNudges(new Date(opened + 30 * day))
