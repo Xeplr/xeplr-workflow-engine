@@ -49,7 +49,8 @@ The shared `@xeplr/*` libraries (`actions`, `db`, `expression-handler`, `schema-
 | `versions` | `lib/versions.js`: `stepsForRun(run)` (the steps a run reads), `pinVersion(workflowId, steps)` |
 | `flows` | `lib/flows.js`: the flows facade (list, create, put, publish, start, submit, runs) and `touchesScreens` |
 | `receiveHook`, `runHookAgain`, `registerHookSource`, `hooks` | `lib/hooks.js`: a call to `/public/hooks/<id>` starts a run; a host says which of its records an id is ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
-| `keepWorkflow(def, { mt? })` | `lib/kept.js`: a workflow the host ships in code, made, published and kept as described ([below](#a-workflow-the-host-ships-keepworkflow-libkeptjs)) |
+| `cases` | `lib/cases.js`: a record going through a workflow — `start`, `forSubject`, `get`, `list`, `withdraw` ([below](#a-record-through-a-workflow-cases-libcasesjs)) |
+| `keepWorkflow(def, { mt?, everyTenant? })` | `lib/kept.js`: a workflow the host ships in code, made, published and kept as described ([below](#a-workflow-the-host-ships-keepworkflow-libkeptjs)) |
 | `triggers`, `registerTrigger` | `lib/triggers.js`: what starts a workflow — the registry of kinds, `validate`, `emit`, `checkWatches` (the file and email watches, part of the sweep), `describe` ([Triggers](#triggers-libtriggersjs)) |
 | `conditions` | `lib/conditions.js`: `whenToCondition`, `compileTransitions` ([Conditions](#conditions-written-simply-libconditionsjs)) |
 | `jobs`, `jobFinished` | `lib/jobs.js`: jobs as steps and as triggers — `setJobStarter`, `jobFinished` ([Jobs](#jobs-as-steps-and-as-triggers-libjobsjs)) |
@@ -255,7 +256,10 @@ per approver). Machine waits — an email link, a job — stay key-only.
 - **The inbox** (`listMine`): open and claimed tasks for the user, their roles,
   or anyone; due first, then oldest; paged (`limit` ≤ 200, `offset`, `total`).
   Each carries its screen and buttons, or Approve/Reject, and the case's
-  `period` when what started it had one.
+  `period` when what started it had one. A task of a case (`cases.start`)
+  carries `subject: { caseId, type, id }` — the record it is about, so an app
+  can open that record from the inbox and have it answered there; `null`
+  for a run that is not a case.
 - **Reminders and escalation**: see [below](#reminders-and-escalation). The
   older `dueInHours` / `escalateTo` still work (told once with
   `onTask('due')`, moved to a role) but are superseded, and hidden from a
@@ -540,10 +544,53 @@ await engine.keepWorkflow({
 ```
 
 It is made and published the first time, and brought back to the description
-whenever it differs (compared with keys in any order, so a restart with nothing
-changed writes nothing); an edit made another way does not survive a start. A
+whenever it differs (compared with keys in any order, and a key set to null
+inside a value the same as one left out — so a restart with nothing changed
+writes nothing); an edit made another way does not survive a start. A
 trigger keeps what was minted for it (a hook's id). Runs already going keep the
 steps they started with ([Surviving a crash and a design edit](#surviving-a-crash-and-a-design-edit)).
+
+- **A step's `kind`**: `approval`, `wait` and `screen-show` steps are `wait`
+  steps (they park the run until someone answers); everything else is `auto`.
+  Say `kind` to override.
+- **`everyTenant: true`** keeps it as THE DEFAULT every company runs (`'*'` in
+  its tenant columns, `lib/scopes.js`): an app many companies sign up to ships its
+  approvals once, and each company's cases find it. Without it, it is written
+  for the tenant `mt`, or for none.
+
+## A record through a workflow: cases (`lib/cases.js`)
+
+A case is a record (a type and an id — the engine never joins the app's
+tables) going through a flow. The app owns the record; the engine owns who is
+asked, the order, and what is left.
+
+```js
+// Send version 2 of a task's drawings for the client's OK.
+var started = await engine.cases.start({
+  subjectType: 'task', subjectId: task.id, flowKey: 'approve-task-version',
+  params: { approvers: ['mehra@client.in', 'mrs.mehra@client.in'], title: 'Ground-floor layout, version 2' }
+}, { user });   // → { started, case }
+```
+
+- **One open case per record and flow**: starting again answers with the open
+  one (`started: false`), enforced by the database.
+- **Who is asked can come from the case**: an approval step's
+  `approvers: '{params.approvers}'` reads the list the case was started with
+  (emails or roles; a list or "a, b").
+- **The answer goes back onto the record** through a last step that is the
+  app's own function (registered with `@xeplr/actions` with no `event`):
+  `{ actionName: 'recordAnswer', values: { taskId: '{case.subjectId}', decision: '{steps.ok.output.decision}' } }`.
+- **`get(id)` / `forSubject({ subjectType, subjectId, flowKey? })`** carry the
+  `outcome` once it is over: the last approval's `{ stepKey, decision,
+  answers }`, and for one stopped `stopped: { reason, by, withdrawn }`.
+  `list(filter)` is the board (no outcome; one query).
+- **`withdraw(caseId, { reason }, { user, admin })`**: the person who started
+  it takes it back — a newer version replaces the one asked about. Only the
+  owner (or `admin`); a reason is required; only an open case. The run stops
+  as cancelled (tasks withdrawn, links dead) and the record can start a new
+  case at once.
+- The case's row follows its run (`runChanged`, called as the run settles), so
+  a board is one query. Status: `open` · `done` · `failed` · `cancelled`.
 
 ## The clock is @xeplr/jobs (`lib/schedules.js`)
 
@@ -701,6 +748,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 | Suite | Covers |
 |---|---|
 | `casePeople.test.mjs` | On a real Postgres: a published flow takes only a change that could be published, new cases follow it, running ones keep theirs; publish refuses a step reachable without what it `needs` and an unregistered or wrong `doneWhen`; `assign` → one named task per person the host resolves (any / all / in turn), someone else refused by name, nobody found said in a notice; `doneWhen` refusing 422 with its words; `leadTime` → due; reminders from the due date, repeating, escalation levels with CC; notices sent, retried, held, failed → undelivered, nobody, deduped, dropped once answered |
+| `caseApprovals.test.mjs` | On a real Postgres, as an app many companies sign up to: a kept flow for every tenant (`everyTenant`, `'*'`, unchanged on a second start); a case naming its approvers (`{params.approvers}`), a task each by email, the host told; another company not seeing it; any one approving; the app's own last step writing the answer back; the outcome on the case; withdraw refused to another and without a reason, by its owner cancelling it and withdrawing its task, refused twice, a new case at once, by an admin; a reject's outcome and write-back |
 | `hooks.test.mjs` | On a real Postgres: a workflow's own address — its id minted once and kept, a call starting a run that reads `{trigger.body}`, every refusal by status (unknown, malformed, no or wrong secret, not an object, a draft, switched off); `keepWorkflow` made, unchanged on a second start, its hook id kept, a new description applied, an edit not surviving; a host's addresses — one workflow, many senders, each with its own secret, data and switch; an address with its own API key and secret (kept as a hash, or plain): refused 401 for no key, the key alone, either wrong, the hash sent, the secret as X-Hook-Secret; a key with no secret is an error; a removed source answering for nothing; a hook run sent again as a new run with the source's data now, refused when switched off, for a run no address started, or none |
 | `failedOutput.test.mjs` | On a real Postgres: a step that fails after part of its work keeps its error AND what it did (`err.output`, handed on by `@xeplr/actions` 2.8's `runAction`); one that fails with nothing to say keeps no output |
 | `conditions.test.mjs` | `when` → condition: a comparison, otherwise, nested all/any, every refusal naming the step and arrow, `when` kept beside the compiled condition |
