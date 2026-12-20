@@ -58,7 +58,7 @@ console.log('\nwhat gets registered')
   check('...its slack sender is registered, not offered as a step', actions.has('notify-slack') && !catalog.catalog().some((a) => a.name === 'notify-slack') && actions.senders().some((s) => s.name === 'slack'))
   check('...and its email and api senders, also not offered as steps', ['email', 'api'].every((n) => actions.has('notify-' + n) && !catalog.catalog().some((a) => a.name === 'notify-' + n) && actions.senders().some((s) => s.name === n)))
   // action and whatsapp: once the installed @xeplr/actions has them.
-  check('...and its action and whatsapp senders when actions has them, not offered as steps', [['notifyAction', 'action'], ['notifyWhatsapp', 'whatsapp']].every(([key, n]) => !actions.builtins[key] || (actions.has('notify-' + n) && !catalog.catalog().some((a) => a.name === 'notify-' + n))))
+  check('...and its action, whatsapp and database senders when actions has them, not offered as steps', [['notifyAction', 'action'], ['notifyWhatsapp', 'whatsapp'], ['notifyDatabase', 'database']].every(([key, n]) => !actions.builtins[key] || (actions.has('notify-' + n) && !catalog.catalog().some((a) => a.name === 'notify-' + n))))
 
   // A wanted export that the package has not implemented yet is skipped, not
   // registered and not thrown on: the app is perfectly usable without it, and
