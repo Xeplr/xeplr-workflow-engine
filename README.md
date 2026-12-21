@@ -493,7 +493,7 @@ The same rules hold for every kind:
 
 ## Hooks: an address another system posts to (`lib/hooks.js`)
 
-`receiveHook(hookId, body, headers)` starts a run for a call to
+`receiveHook(hookId, body, headers, mt?)` starts a run for a call to
 `/public/hooks/<hookId>` and returns `{ runId, workflowId }` once it has
 started — the sender is not kept waiting for the run. The id is the only thing
 naming the address (no sign-in), so it is long and random (`newHookId()`, 144
@@ -508,6 +508,18 @@ bits).
 2. **A workflow's own** — a published workflow whose trigger is
    `{ kind: 'hook', hookId, secret? }`.
 
+**The ids an address carries** (5.7) — `mt`, `{ mtId1?, mtId2?, mtId3?, mtId4? }`,
+which `@xeplr/workflow-api` reads from the address's path
+(`/public/hooks/<hookId>/acme/store-7` = mtId1, mtId2…) or query
+(`?mtId1=acme&mtId2=store-7`). One app serving many apps, companies or
+channels says in the address which one a call is for. The run gets them as
+**`{trigger.mt}`** (only those given; none = no `mt`), and sending again keeps
+them. They are values for the run, **not tenancy**: nothing is scoped by
+them, and whoever holds the address's key and secret may send any. Each value
+is letters, digits and `_ . : @ -`, at most 100; anything else, or a key that
+is not mtId1–mtId4, is refused **400** `HOOK_MT` — after the caller is checked,
+so a wrong secret learns nothing about the ids.
+
 **Who may call**, compared in constant time either way:
 - **An API key and secret** — a source that gives `apiKey` (with `secret`, or
   only `secretHash`) makes the address work like an API with its own
@@ -521,10 +533,10 @@ bits).
   own trigger `secret`) is read from the **`X-Hook-Secret`** header.
 
 Refusals carry `status`: **404** nothing at this address, **401** API key or
-secret missing or wrong, **403** switched off or the wrong `X-Hook-Secret`, **400** not a JSON object, **409** its workflow is not
+secret missing or wrong, **403** switched off or the wrong `X-Hook-Secret`, **400** not a JSON object or an id the address carries is not allowed (`HOOK_MT`), **409** its workflow is not
 published or the run could not start (the reason said).
 
-**Sending again**: `runHookAgain(runId)` starts a **new** run with the body a
+**Sending again**: `runHookAgain(runId)` starts a **new** run with the body (and the address's ids) a
 hook run was started with, the address looked up afresh — so a host's source
 gives what it says now (a notification's lines as they are today), and an
 address switched off since refuses (409). The run it repeats stays as it was.

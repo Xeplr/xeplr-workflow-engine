@@ -38,7 +38,7 @@ const got = []
 registerApplication('xeplr-workflow-test')
 actions.register({
   name: 'wf-hook-echo',
-  inputSchema: [{ name: 'body', type: 'object' }, { name: 'data', type: 'object' }, { name: 'label', type: 'string' }],
+  inputSchema: [{ name: 'body', type: 'object' }, { name: 'data', type: 'object' }, { name: 'mt', type: 'object' }, { name: 'label', type: 'string' }],
   execute: async (ctx) => { got.push(ctx.input); return { ok: true } }
 })
 
@@ -47,7 +47,7 @@ const Workflow = engine.db.model('Workflow')
 const Step = engine.db.model('WorkflowStep')
 const Run = engine.db.model('WorkflowRun')
 const finished = (runId) => until(async () => { const r = await Run.query().findById(runId); return r && (r.status === 'success' || r.status === 'failed') ? r : null })
-const echo = (label) => [{ stepKey: 'echo', actionName: 'wf-hook-echo', values: { body: '{trigger.body}', data: '{trigger.data}', label }, transitions: [{ condition: null, mode: 'single', target: 'end_success' }] }]
+const echo = (label) => [{ stepKey: 'echo', actionName: 'wf-hook-echo', values: { body: '{trigger.body}', data: '{trigger.data}', mt: '{trigger.mt}', label }, transitions: [{ condition: null, mode: 'single', target: 'end_success' }] }]
 
 try {
   console.log('a workflow\'s own address')
@@ -137,6 +137,33 @@ try {
   await finished(rk.runId)
   check('the key and the secret (kept only as its hash) let the call through', Boolean(rk.runId) && got[0] && got[0].data.notification === 'Keyed', got[0])
   check('a source may keep the secret itself too', Boolean((await engine.receiveHook('eeeeeeeeeeeeeeeeeeeeeeee', { a: 1 }, { 'x-api-key': 'hk_plain', 'x-api-secret': 'plain-secret' })).runId))
+  console.log('\nthe ids an address carries: mtId1–mtId4')
+  got.length = 0
+  const rm = await engine.receiveHook('aaaaaaaaaaaaaaaaaaaaaaaa', { awb: 'M1' }, {}, { mtId1: 'acme', mtId3: 'store-7', mtId2: '' })
+  await finished(rm.runId)
+  check('the run reads them as {trigger.mt}: only those given', same(got[0] && got[0].mt, { mtId1: 'acme', mtId3: 'store-7' }), got[0])
+  check('the body is as posted, nothing added', same(got[0].body, { awb: 'M1' }), got[0].body)
+  check('kept on the run', same((await Run.query().findById(rm.runId)).triggerData.mt, { mtId1: 'acme', mtId3: 'store-7' }))
+  got.length = 0
+  const rn = await engine.receiveHook('aaaaaaaaaaaaaaaaaaaaaaaa', { awb: 'M2' }, {}, {})
+  await finished(rn.runId)
+  check('none given: no {trigger.mt}', !(await Run.query().findById(rn.runId)).triggerData.mt)
+  for (const [name, mt, re] of [
+    ['a key that is not mtId1–4', { company: 'acme' }, /"company" is not one of the address's ids/],
+    ['a slash or space in a value', { mtId1: 'a/b' }, /mtId1 may hold letters, digits/],
+    ['longer than 100', { mtId2: 'x'.repeat(101) }, /mtId2 may hold/],
+    ['not a string', { mtId1: 7 }, /mtId1 may hold/],
+    ['not an object', ['acme'], /mtId1 to mtId4/]
+  ]) {
+    const e = await refusal(engine.receiveHook('aaaaaaaaaaaaaaaaaaaaaaaa', { a: 1 }, {}, mt))
+    check('refused (400): ' + name, e && e.status === 400 && e.code === 'HOOK_MT' && re.test(e.message), e && e.message)
+  }
+  const e401 = await refusal(engine.receiveHook('bbbbbbbbbbbbbbbbbbbbbbbb', { a: 1 }, {}, { mtId1: 'a/b' }))
+  check('the caller is checked first: no secret, no word about the ids', e401 && e401.status === 403, e401 && e401.message)
+  got.length = 0
+  const rmAgain = await engine.runHookAgain(rm.runId)
+  await finished(rmAgain.runId)
+  check('sent again: the same ids', same(got[0] && got[0].mt, { mtId1: 'acme', mtId3: 'store-7' }), got[0])
   mine.ffffffffffffffffffffffff = { apiKey: 'hk_lonely' }
   err = await refusal(engine.receiveHook('ffffffffffffffffffffffff', { a: 1 }, { 'x-api-key': 'hk_lonely' }))
   check('a source that gives a key with no secret is a mistake, not an open door', err && !err.status && /no secret/.test(err.message), err && err.message)
