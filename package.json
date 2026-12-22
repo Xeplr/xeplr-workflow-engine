@@ -53,11 +53,11 @@
   },
   "devDependencies": {
     "@xeplr/actions": "^2.21.0",
-    "@xeplr/jobs": "^3.1.0",
+    "@xeplr/jobs": "^3.4.1",
     "@xeplr/utils": "^2.3.0",
     "knex": "^3.3.0"
   },
   "dependencies": {
-    "cron-parser": "^4.9.0"
+    "cron-parser": "^5.11.0"
   }
 }
