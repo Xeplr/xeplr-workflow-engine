@@ -226,6 +226,13 @@ per approver). Machine waits — an email link, a job — stay key-only.
   `options` with labels, so a designer shows dropdowns. Then `title`; `notSame`
   (marked `pickSteps`: a designer ticks the flow's steps, stored as their keys
   separated by commas);
+  `email` — the designed email each approver is sent, a template name in
+  the host's store (`optionsFrom: 'emailTemplates'`); the host puts Approve /
+  Reject in it and answers the task from the click. Empty: the host's plain
+  "You have a task" mail. `urgent` — listed first in `listMine` (which says
+  `urgent` on each task) and marked by the host; both are copied onto each of
+  its tasks (`workflow_tasks.urgent`, `emailTemplate`, migration 0031), so the
+  host's `onTask` sees them;
   `reminders` (below). Its output, for its arrows and for a meeting
   point after it: `{ decision: 'approved'|'rejected', approved, rejected,
   answers: [{ by, role, decision, comment, at }] }`. It is the meeting point's
