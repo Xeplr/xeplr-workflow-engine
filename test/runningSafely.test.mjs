@@ -108,8 +108,13 @@ try {
       { stepKey: 'after', name: 'After all', actionName: 'safe-seen', values: { note: 'all approved' }, transitions: [to('end_success')] }
     ])
     const pr = await engine.runner.startRun(park.id, {})
-    const firstThree = await until(async () => { const k = await Key.query().whereNull('consumedDate'); return k.length >= 3 ? k : null })
-    check('3 wait at once, 2 are queued', firstThree && firstThree.length === 3, firstThree && firstThree.length)
+    // A child that waits is not working: it gives its place up, so the next
+    // starts. Before, 3 waited and 2 sat queued until somebody answered.
+    const allFive = await until(async () => { const k = await Key.query().whereNull('consumedDate'); return k.length >= 5 ? k : null })
+    check('a limit of 3, five items that each wait: all five are waiting, none queued', allFive && allFive.length === 5, allFive && allFive.length)
+    const kids = await engine.db.model('WorkflowRunEdge').query().where({ parentRunId: pr.id })
+    const queued = await Run.query().whereIn('id', kids.map((e) => e.childRunId)).where({ status: 'queued' })
+    check('...nothing left in the queue', kids.length === 5 && queued.length === 0, { kids: kids.length, queued: queued.length })
     for (let round = 0; round < 5; round++) {
       const open = await until(async () => { const k = await Key.query().whereNull('consumedDate').first(); return k || null }, 3000)
       if (!open) break
@@ -117,6 +122,8 @@ try {
     }
     const done = await until(async () => { const r = await runOf(pr.id); return r.status === 'success' ? r : null })
     check('all five approved on resume, and the parent joined', done && seen.includes('all approved'), await runOf(pr.id))
+    const kidsAfter = await engine.db.model('WorkflowRunEdge').query().where({ parentRunId: pr.id })
+    check('...and waking them started nobody extra (each gave its place once)', kidsAfter.length === 5 && kidsAfter.every((e) => e.slotGivenUp === true), kidsAfter.map((e) => e.slotGivenUp))
 
     console.log('\na busy job is waited for')
     let tries = 0
