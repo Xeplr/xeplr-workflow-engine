@@ -169,7 +169,7 @@ host gives workflow is the boundary.
   element (`item`), recorded in `workflow_run_edges`. With `joinStep` the parent
   waits and resumes at the join once all children are terminal (guarded by an
   atomic `waiting → running` patch); without it the parent finishes.
-  - **At most `limit` children run at once** (an arrow setting; default 10). The rest wait as `queued`, and each child that ends starts the next. A list of 500 used to start 500 runs at the same moment.
+  - **At most `limit` children WORK at once** (an arrow setting; default 10). The rest wait as `queued`; each child that ends — or first **parks on a wait** (a customer's reply, an approval, a time) — starts the next. A waiting child holds nothing, so it gives its place up, once (`workflow_run_edges.slotGivenUp`, migration 0032; waking and waiting again, or ending later, starts nobody more). Before, a waiting child kept its place: 500 customers, 10 emails, and the rest only as those 10 replied. A list of 500 used to start 500 runs at the same moment.
   - **Every run that ends tells its parent** (`finishRun` → `afterRunFinished`), however it ended. A child that paused on a wait step and finished on resume used to never tell it, so a parent waiting to join waited forever.
 - **Wait steps**: the resume key row is written **before** the action runs;
   the run parks with status `waiting`. If the action fails the key is marked

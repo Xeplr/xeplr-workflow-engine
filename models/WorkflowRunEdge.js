@@ -21,6 +21,7 @@ class WorkflowRunEdge extends BaseModel {
         itemIndex: { type: ['integer', 'null'] },
         itemKey: { type: ['string', 'null'], maxLength: 255 },
         item: { type: ['object', 'null'] },
+        slotGivenUp: { type: 'boolean' },
         isActive: { type: 'boolean' },
         recordCreatedDate: { type: ['string', 'null'] },
         recordModifiedDate: { type: ['string', 'null'] },
