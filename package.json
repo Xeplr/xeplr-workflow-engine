@@ -52,7 +52,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@xeplr/actions": "^2.21.0",
+    "@xeplr/actions": "^2.32.0",
     "@xeplr/jobs": "^3.4.1",
     "@xeplr/utils": "^2.3.0",
     "knex": "^3.3.0"
