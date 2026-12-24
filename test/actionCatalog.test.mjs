@@ -139,6 +139,9 @@ console.log('\na screen function is not a step')
 }
 
 check('an API call is offered', require('@xeplr/actions').has('http-request'))
+// Who opened, clicked or answered a Send step's email: its step picked from the flow.
+const er = catalog.catalog().find((x) => x.name === 'email-results')
+check('Email results is offered, its step picked from the flow', Boolean(er) && er.inputSchema.some((f) => f.name === 'step' && f.pickSteps === true))
 
 const failed = results.filter(([, ok]) => !ok)
 console.log(`\n${results.length - failed.length}/${results.length} passed`)
