@@ -20,6 +20,8 @@ class WorkflowTask extends BaseModel {
         resumeKeyId: { type: 'string', maxLength: 25 },
         stepKey: { type: 'string', maxLength: 64 },
         title: { type: ['string', 'null'], maxLength: 255 },
+        urgent: { type: 'boolean' },
+        emailTemplate: { type: ['string', 'null'], maxLength: 255 },
         kind: { type: 'string', enum: ['screen', 'approval'] },
         position: { type: 'integer' },
         assigneeUserId: { type: ['string', 'null'], maxLength: 25 },

@@ -101,6 +101,21 @@ try {
     check('a Viewer\'s inbox is empty', (await tasks.listMine(NOBODY)).total === 0)
     check('a Super Admin sees both', (await tasks.listMine(ADMIN)).total === 2)
 
+    console.log('\nan urgent approval, with its own email')
+    const rush = await workflow('Rush sign-off', [
+      approve('rush', { approvers: 'QA Head', title: 'Rush order 77', urgent: true, email: 'Approve order' }), ...OUTCOMES
+    ])
+    const rr = await start(rush)
+    const rushTask = (await Task.query().where({ runId: rr.id }))[0]
+    check('its task carries Urgent and the email each approver is sent', rushTask && rushTask.urgent === true && rushTask.emailTemplate === 'Approve order', rushTask)
+    const plainTask = (await Task.query().where({ runId: r1.id, assigneeRole: 'QA Head' }))[0]
+    check('...a plain one carries neither', plainTask.urgent === false && plainTask.emailTemplate === null)
+    const meeraNow = await tasks.listMine(MEERA)
+    check('the urgent one is listed first, and says so', meeraNow.tasks[0].title === 'Rush order 77' && meeraNow.tasks[0].urgent === true && meeraNow.tasks[1].urgent === false, meeraNow.tasks.map((t) => [t.title, t.urgent]))
+    check('...even though it opened later', new Date(meeraNow.tasks[0].since) >= new Date(meeraNow.tasks[1].since))
+    // Out of the way of the checks below, which count Meera's inbox.
+    await engine.runner.cancelRun(rr.id, { reason: 'test: out of the way' })
+
     await tasks.answer(inboxMeera.tasks[0].id, { decision: 'approved' }, MEERA)
     check('one approval: still waiting for production', (await runOf(r1.id)).status === 'waiting' && !seen.length)
     const neilTask = await taskFor(r1.id, NEIL)
