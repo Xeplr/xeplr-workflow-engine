@@ -43,6 +43,9 @@ actions.register({
   execute: async (ctx) => { active++; most = Math.max(most, active); await sleep(120); active--; seen.push('item ' + ctx.input.n); return { n: ctx.input.n } }
 })
 actions.register({ name: 'safe-park', inputSchema: [], execute: async () => ({ parked: true }) })
+// Which run a step is told it belongs to: its own, and the campaign's.
+const campaigns = []
+actions.register({ name: 'safe-campaign', inputSchema: [{ name: 'n', type: 'number' }], execute: async (ctx) => { campaigns.push({ n: ctx.input.n, runId: ctx.system.runId, campaignRunId: ctx.system.campaignRunId, stepKey: ctx.system.stepKey }); return {} } })
 
 await engine.startEngine({
   db: {
@@ -138,6 +141,21 @@ try {
     const gaveUp = await actions.runAction({ name: 'job-run', input: { jobId: 'j1', busyWaitMinutes: 0.002, busyRetrySeconds: 0.03 }, system: { runId: 'r', stepId: 's' } })
     check('still busy past the wait: fails, saying how long it tried', gaveUp.status === 'failed' && /still busy after \d+ tries/.test(gaveUp.error.message) && tries > 1, gaveUp.error)
     engine.jobs.setJobStarter(null)
+
+    console.log('\nthe campaign\'s run, inside "Go one by one"')
+    const camp = await workflow('Campaign', [
+      { stepKey: 'first', name: 'First', actionName: 'safe-campaign', values: { n: 0 }, transitions: [to('rows')] },
+      { stepKey: 'rows', name: 'Rows', actionName: 'safe-rows', values: {}, joinStep: 'done',
+        transitions: [{ condition: null, mode: 'each', source: 'output.rows', target: 'mail', limit: 2 }] },
+      { stepKey: 'mail', name: 'Mail', actionName: 'safe-campaign', values: { n: '{item.n}' }, transitions: [to('end_success')] },
+      { stepKey: 'done', name: 'Done', actionName: 'safe-seen', values: { note: 'campaign done' }, transitions: [to('end_success')] }
+    ])
+    const cpr = await engine.runner.startRun(camp.id, {})
+    await until(async () => { const r = await runOf(cpr.id); return r.status === 'success' ? r : null })
+    const top = campaigns.find((c) => c.n === 0)
+    const mailed = campaigns.filter((c) => c.stepKey === 'mail')
+    check('a step in the top run: the campaign is its own run', top && top.runId === cpr.id && top.campaignRunId === cpr.id, top)
+    check('each customer\'s step, in its own child run, is told the campaign\'s run', mailed.length === 5 && mailed.every((k) => k.campaignRunId === cpr.id && k.runId !== cpr.id), mailed)
 
     console.log('\nthe limit is checked when the arrow is saved')
     const bad = await Step.query().insert({ id: generateId(), workflowId: fan.id, stepKey: 'bad', actionName: 'decide', kind: 'auto', onError: 'stop', position: 9,

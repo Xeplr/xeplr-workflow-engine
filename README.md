@@ -182,6 +182,7 @@ host gives workflow is the boundary.
   **before** the run row is inserted; undeclared keys are dropped; failure has
   `code: 'PARAMS_INVALID'` and `details`. A workflow that declares nothing
   accepts params unchanged.
+- **The campaign's run** reaches every action as `system.campaignRunId`: the run at the top of a fan-out, the same for every "Go one by one" child (a step in a run nobody started gets its own `runId`). With `system.stepKey` it names one step of one campaign — an email's results are found again by it (`@xeplr/email` `sendKey`). `runner.campaignRunOf(runId)`.
 - **A wait step's own key** reaches its action as `system.resumeKey` (and
   `{resumeKey}` / `{resumeUrl}` in its values), so an action can hand it to
   something in the same process instead of over a URL.
