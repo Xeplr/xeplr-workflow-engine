@@ -7,6 +7,9 @@
 //   * a wait outlives its process: another process wakes it
 //   * two processes waking at the same moment wake it once
 //   * a step saved as `auto` with the wait action still parks
+//   * any waiting step whose action says until when (output.tooLongAt — an
+//     email waiting for a click): an answer in time takes the normal arrow;
+//     none takes "Took too long", and a late answer is refused
 //   * "a file arrives" trigger: what was there before is not started; each
 //     new file starts one run with {trigger.file}; a second look starts none
 //
@@ -26,7 +29,11 @@ if (!process.env.XEPLR_DATA_DIR) {
   process.env.XEPLR_DATA_DIR = realpathSync(mkdtempSync(path.join(tmpdir(), 'xeplr-wf-data-')))
 }
 
-const PG = process.env.WORKFLOW_TEST_PG ? JSON.parse(process.env.WORKFLOW_TEST_PG) : null
+// WORKFLOW_TEST_PG, or the commit gate's own settings (PG_*, from
+// ~/.xeplr/test-databases.env), so the gate runs this suite rather than skipping it.
+const PG = process.env.WORKFLOW_TEST_PG ? JSON.parse(process.env.WORKFLOW_TEST_PG)
+  : process.env.PG_HOST ? { host: process.env.PG_HOST, port: Number(process.env.PG_PORT || 5432), user: process.env.PG_USER, password: process.env.PG_PASSWORD || '' }
+  : null
 if (!PG) {
   console.log('  skipped — set WORKFLOW_TEST_PG to run against Postgres')
   process.exit(0)
@@ -46,6 +53,13 @@ const MT = { mtId1: 'c' + (STAMP % 100000), mtId2: 'w' + (STAMP % 100000) }
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'waits.child.mjs')
 
 registerApplication('xeplr-workflow-test')
+// A step that waits for an answer from outside and says how long it waits
+// (as email-send does with "If it takes longer than"); waitMs 0 = no limit.
+require('@xeplr/actions').register({
+  name: 'wt-ask',
+  inputSchema: [{ name: 'waitMs', type: 'number' }, { name: 'until', type: 'string' }],
+  execute: async (ctx) => ({ asked: true, tooLongAt: ctx.input.until || (ctx.input.waitMs ? new Date(Date.now() + Number(ctx.input.waitMs)).toISOString() : undefined) })
+})
 await engine.startEngine({
   db: {
     name: WF_DB, connection: PG, connectionName: 'workflow_waits_test',
@@ -152,6 +166,42 @@ try {
     await engine.waits.wakeDue()
     check('nothing in time: "Took too long"', (await ran(late.id, 'remind')) === 1 && (await stepOut(late.id, 'quote')).tooLong === true, await stepOut(late.id, 'quote'))
     check('...and the run that got its file is not woken again', (await ran(onTime.id, 'remind')) === 0 && (await ran(onTime.id, 'got')) === 1)
+
+    console.log('\nany waiting step with a limit')
+    const asking = await workflow('Ask and wait', [
+      { stepKey: 'ask', name: 'Ask', actionName: 'wt-ask', kind: 'wait', values: { waitMs: 2000 }, transitions: tooLongArrows('remind', 'got') },
+      { stepKey: 'remind', name: 'Remind', actionName: 'decide', transitions: [to('end_success')] },
+      { stepKey: 'got', name: 'Got it', actionName: 'decide', transitions: [to('end_success')] }
+    ])
+    const answered = await engine.runner.startRun(asking.id, {})
+    const silent = await engine.runner.startRun(asking.id, {})
+    const kSilent = await Key.query().where({ runId: silent.id }).first()
+    check('the limit is written on its key', kSilent.wakeAt && Math.abs(new Date(kSilent.wakeAt) - Date.now() - 2000) < 1500 && kSilent.wakeOutput.tooLong === true, kSilent)
+    const kAnswered = await Key.query().where({ runId: answered.id }).first()
+    await engine.resumeByKey(kAnswered.key, { clicked: true })
+    check('an answer in time: the normal arrow', (await ran(answered.id, 'got')) === 1 && (await ran(answered.id, 'remind')) === 0, await runOf(answered.id))
+    await sleep(2200)
+    await engine.waits.wakeDue()
+    check('no answer in time: "Took too long", the run going on', (await ran(silent.id, 'remind')) === 1 && (await ran(silent.id, 'got')) === 0 &&
+      (await runOf(silent.id)).status === 'success' && (await stepOut(silent.id, 'ask')).tooLong === true, await stepOut(silent.id, 'ask'))
+    let lateErr = null
+    try { await engine.resumeByKey(kSilent.key, { clicked: true }) } catch (e) { lateErr = e }
+    check('...and an answer after it is refused', lateErr && lateErr.code === 'RESUME_KEY_INVALID' && (await ran(silent.id, 'got')) === 0, lateErr && lateErr.code)
+    check('...and the run that was answered is not woken again', (await ran(answered.id, 'remind')) === 0)
+    const forever = await workflow('Ask, no limit', [
+      { stepKey: 'ask', name: 'Ask', actionName: 'wt-ask', kind: 'wait', values: { waitMs: 0 }, transitions: [to('end_success')] }
+    ])
+    const rf = await engine.runner.startRun(forever.id, {})
+    const kf = await Key.query().where({ runId: rf.id }).first()
+    check('no limit: it waits with no wake time', !kf.wakeAt && (await runOf(rf.id)).status === 'waiting', kf)
+    const nonsense = await workflow('Ask, nonsense limit', [
+      { stepKey: 'ask', name: 'Ask', actionName: 'wt-ask', kind: 'wait', values: { until: 'next week-ish' }, transitions: [to('end_success')] }
+    ])
+    const quiet = console.error; console.error = () => {}
+    let rn
+    try { rn = await engine.runner.startRun(nonsense.id, {}) } finally { console.error = quiet }
+    const kn = await Key.query().where({ runId: rn.id }).first()
+    check('a limit that is not a time: it still waits, with no wake time', !kn.wakeAt && (await runOf(rn.id)).status === 'waiting', kn)
 
     console.log('\na wait outlives its process, and wakes once')
     const outlive = await workflow('Outlive', [
