@@ -53,7 +53,7 @@
   },
   "devDependencies": {
     "@xeplr/actions": "^2.32.0",
-    "@xeplr/jobs": "^3.4.1",
+    "@xeplr/jobs": "^3.7.0",
     "@xeplr/utils": "^2.3.0",
     "knex": "^3.3.0"
   },

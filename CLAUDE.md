@@ -14,8 +14,8 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - `lib/triggers.js` — trigger kinds registry (`registerTrigger`, `catalog`, `validate`), `fire()`, `emit()`, `checkWatches()`, `windowFor(period, at, zone)`, `isOn()`
 - `lib/hooks.js` — `receive(hookId, body, headers, mt)` (public address → `triggers.fire`; 404/401/403/400/409; `mt` = the address's mtId1–4 → `addressIds()` (400 `HOOK_MT`) → `triggerData.mt` = `{trigger.mt}`, values only, never tenancy; kept by `runAgain`), `registerHookSource(fn)` (host: id → `{ workflowKey|workflowId, apiKey?, secret?|secretHash?, enabled, data }`), `checkCaller()` (apiKey → `X-Api-Key` + `X-Api-Secret`, both compared, 401 not saying which; else `X-Hook-Secret`), `runAgain(runId)` (a hook run again, new run, source asked afresh), `newHookId()`, `newApiKey()`, `newApiSecret()`, `hashSecret()` (SHA-256 hex); trigger kind `hook` (in `triggers.js`) mints `hookId` on save
 - `lib/kept.js` — `keepWorkflow(def, { mt, everyTenant })`: a host's fixed workflow by `key`, made/published/kept as described (canonical compare: jsonb reorders keys, nested nulls = absent); approval/wait/screen-show steps are `kind: 'wait'`; `everyTenant` writes the `'*'` default unscoped
-- `lib/schedules.js` — jobs as the clock: `specFor(workflow)`, `sync()`/`syncLater()` (called from `models/Workflow.js` after writes, after commit), `keepDueJob()`, `DUE_JOB` (`workflow-due`, `* * * * *`, system), `jobActions` = `workflow-scheduled` + `workflow-due`
-- `lib/jobs.js` — host hooks `setJobStarter()`/`jobStarter()`, `setScheduleKeeper()`/`scheduleKeeper()`; `jobFinished(report)` (jobs' `onFinish` → resume the job-run step, fire `job` triggers), `nextJobCall()`
+- `lib/schedules.js` — jobs as the clock: `specFor(workflow)` (`incremental: 'period'` for `since-last-success`), `workflow-scheduled` (`since-last-success`: window from the job's `input.window`, `system.handOff()` BEFORE `fire`, `triggerData.job.reportsBack`; every run gets `triggerData.job`), `sync()`/`syncLater()` (called from `models/Workflow.js` after writes, after commit), `keepDueJob()`, `DUE_JOB` (`workflow-due`, `* * * * *`, system), `jobActions` = `workflow-scheduled` + `workflow-due`
+- `lib/jobs.js` — host hooks `setJobStarter()`/`jobStarter()`, `setScheduleKeeper()`/`scheduleKeeper()`, `setJobFinisher()`/`jobFinisher()` (`startEngine` `finishJob` = jobs' `finishHandedOff`); `runEnded(runId, status, error)` (called by the runner's `finishRun`: a run whose `triggerData.job.reportsBack` tells its job, once; a failed report is logged, never thrown); `jobFinished(report)` (jobs' `onFinish` → resume the job-run step, fire `job` triggers), `nextJobCall()`
 - `lib/recovery.js` — `sweep()`: stale runs, expired waits, `tasks.sweepDue`/`sweepNudges`, `waits.wakeDue`, `triggers.checkWatches` (run by the `workflow-due` job)
 - `lib/tasks.js` — inbox and approvals: `listMine` (urgent first; each task with `urgent` and `subject` { caseId, type, id } from its run's case; a task carries its approval's `urgent` and `emailTemplate`, 0031), `claim`, `release`, `answer`, `answerApproval`, `reassign`, `afterPark`, `sweepDue`, `sweepNudges`, `setTaskHook()` (host's `onTask`)
 - `lib/notices.js` — every message as a row (`workflow_notices`): `queue`, `sweep` (delivers via host `deliverNotice`, retries, holds, drops), `list`, `retry`; `setDeliver`
@@ -37,7 +37,8 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 - Offer/hide an `@xeplr/actions` builtin as a step → `lib/actionCatalog.js` → `WANTED` / `HIDDEN`
 - A new trigger kind → `lib/triggers.js` → `registerTrigger()` (or host calls it)
 - What a public hook call does / its refusals → `lib/hooks.js` → `receive()`; the route is `@xeplr/workflow-api`'s
-- Schedule → job mapping (name, inputs, timezone) → `lib/schedules.js` → `specFor()`
+- Schedule → job mapping (name, inputs, timezone, incremental) → `lib/schedules.js` → `specFor()`
+- "Since the last successful run" → `lib/triggers.js` (`SINCE_LAST_SUCCESS`, refused on save without `jobFinisher()`), `lib/schedules.js` (`scheduledAction`), `lib/jobs.js` (`runEnded`), `workflowRunner.finishRun`
 - What the due sweep does → `lib/recovery.js` → `sweep()`
 - Arrow conditions / joins → `lib/conditions.js`; flow validation → `lib/flows.js` → `validateFlow()`
 - Step input templating / typed values → `lib/workflowRunner.js` → `buildContext()`, `resolveTyped()`
@@ -61,5 +62,5 @@ paths, waits, tasks/approvals, triggers. No HTTP — `@xeplr/workflow-api` adds 
 
 ## Test
 - `npm install && npm test` (`node test/run.mjs`, each `*.test.mjs` in its own process, scratch `XEPLR_DATA_DIR`).
-- Real-Postgres suites (tasks, parallel, recovery, waits, polling, triggers, oneClock, …) need `WORKFLOW_TEST_PG='{"host":"localhost","port":5432,"user":"vikasbhandari","password":""}'`; skipped otherwise. Scratch DBs are created and dropped. `waits.test.mjs` also takes the commit gate's `PG_*` settings, so the gate runs it.
+- Real-Postgres suites (tasks, parallel, recovery, waits, polling, triggers, sinceLastSuccess (needs devDep `@xeplr/jobs` 3.7+), oneClock, …) need `WORKFLOW_TEST_PG='{"host":"localhost","port":5432,"user":"vikasbhandari","password":""}'`; skipped otherwise. Scratch DBs are created and dropped. `waits.test.mjs` also takes the commit gate's `PG_*` settings, so the gate runs it.
 - Per-suite coverage: see README → Tests. The flows facade is tested from `@xeplr/workflow-api` (`test/flows.test.mjs`).
