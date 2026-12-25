@@ -19,7 +19,8 @@ engine.jobActions.forEach(jobs.registerAction);   // in every process that runs 
 await engine.startEngine({
   db: { name: 'xeplr_bi_workflow', connection: conn, connectionName: 'workflow' },
   startJob: (jobId, body) => jobs.trigger(jobId, body),
-  keepSchedule: jobs.keepSchedule                  // the engine's clock — see below
+  keepSchedule: jobs.keepSchedule,                 // the engine's clock — see below
+  finishJob: jobs.finishHandedOff                  // a run tells its job it ended (jobs 3.7+)
 });
 var run = await engine.runner.startRun(workflowId, params, { user });
 await engine.resumeByKey(key, { confirmedBy: userId });
@@ -35,7 +36,7 @@ The shared `@xeplr/*` libraries (`actions`, `db`, `expression-handler`, `schema-
 
 | Export | Purpose |
 |---|---|
-| `startEngine(config)` | Connect workflow's database (creating it if missing), run its migrations, ready `xeplr_configs`, register the action catalog. Idempotent. `config.db` is required; throws if no application id is registered. Config: `db` (`{ name, connection, connectionName?, mts?, migrationsTable? }`), `applicationId`, `tenantTables`, `migrations`, `migrate` (`false`: connect without migrating — a second process of an install whose API migrates), `startJob` (below), `keepSchedule` (`jobs.keepSchedule`: how a schedule becomes a job, and the system job of the due work, kept on every start — [below](#the-clock-is-xeplrjobs-libschedulesjs)), `onTask` (`(event, task, info)`: told when a task opens (`'created'`), is due a reminder (`'reminder'`, info `{ by, waited }`), is escalated (`'escalated'`, info `{ from, to, keep, waited }`) or reassigned, so the host notifies people — see [Reminders and escalation](#reminders-and-escalation); pass it in **every** process that runs jobs, because the due work runs wherever the jobs scheduler picks it), `lease` (`{ leaseMs, renewMs }`, default 2 min / 30 s) |
+| `startEngine(config)` | Connect workflow's database (creating it if missing), run its migrations, ready `xeplr_configs`, register the action catalog. Idempotent. `config.db` is required; throws if no application id is registered. Config: `db` (`{ name, connection, connectionName?, mts?, migrationsTable? }`), `applicationId`, `tenantTables`, `migrations`, `migrate` (`false`: connect without migrating — a second process of an install whose API migrates), `startJob` (below), `keepSchedule` (`jobs.keepSchedule`: how a schedule becomes a job, and the system job of the due work, kept on every start — [below](#the-clock-is-xeplrjobs-libschedulesjs)), `finishJob` (`jobs.finishHandedOff`, jobs 3.7+: how a run tells the job that started it that it ended — needed by a schedule [since the last successful run](#since-the-last-successful-run); pass it in every process that runs flows), `onTask` (`(event, task, info)`: told when a task opens (`'created'`), is due a reminder (`'reminder'`, info `{ by, waited }`), is escalated (`'escalated'`, info `{ from, to, keep, waited }`) or reassigned, so the host notifies people — see [Reminders and escalation](#reminders-and-escalation); pass it in **every** process that runs jobs, because the due work runs wherever the jobs scheduler picks it), `lease` (`{ leaseMs, renewMs }`, default 2 min / 30 s) |
 | `resumeByKey(key, output?, opts?)` | Server-side, in-process resume of a run parked on a `wait` step. `opts.status: 'failed'` resolves the step as failed. Throws `err.code` `RESUME_KEY_INVALID` (used/unknown, normal for host routes) or `RESUME_KEY_NOT_READY` (step still running; nothing consumed, retry) |
 | `embedRequiredEnv` | `['DB_WORKFLOW']`, spread into a host's `env.required.js`. Spread `@xeplr/actions`' `requiredEnv` too (`XEPLR_DATA_DIR`): a step's files are kept in the run's tenant folder under it, and a file step refuses to run without it |
 | `callbackRequiredEnv` | `['WORKFLOW_PUBLIC_URL']`, only for hosts using steps that call out (`job-run`) |
@@ -468,7 +469,7 @@ the same deviation — and move on when enough of them have answered.
 | `manual` | — | someone presses Start (nothing to arm) |
 | `api` | — | another system calls the run (nothing to arm) |
 | `hook` | `secret?`; `hookId` is minted on first save and kept | another system **posts JSON to the workflow's own address**, `/public/hooks/<hookId>` (served by `@xeplr/workflow-api`), no sign-in; what was posted is `{trigger.body}` ([Hooks](#hooks-an-address-another-system-posts-to-libhooksjs)) |
-| `schedule` | `cron` (`"0 9 * * 1"`), `timezone?`, `period?` | when the cron expression is due — **a job of `@xeplr/jobs`** that starts it ([below](#the-clock-is-xeplrjobs-libschedulesjs)) |
+| `schedule` | `cron` (`"0 9 * * 1"`), `timezone?`, `period?` (a calendar period, or `since-last-success`) | when the cron expression is due — **a job of `@xeplr/jobs`** that starts it ([below](#the-clock-is-xeplrjobs-libschedulesjs)) |
 | `job` | `jobId`, `when`: `success` (default) \| `failed` \| `finished` | when that job finishes that way |
 | `file` | `folder`, `named?` (`*.csv`), `checkEveryMinutes?` (5) | **each new file** in the folder starts a run, with `{trigger.file}` (`name`, `path`, `size`, `modifiedAt`) |
 | `email` | the app's own mailbox; `fromContains?`, `subjectContains?`, `mailboxFolder?`, `checkEveryMinutes?` | **each new email** starts a run, with `{trigger.email}` |
@@ -479,12 +480,21 @@ The same rules hold for every kind:
 
 - **Only a published workflow fires.** A draft never does.
 - **It is checked when it is saved.** The `Workflow` model validates `trigger` on every insert and update; an unknown kind, a job trigger without `jobId` or a cron expression that cannot be read is a 400 naming the problem.
-- **A run gets what fired it.** It is stored as `workflow_runs.triggerData` and read by bindings and by the conditions on arrows as `{trigger.*}`: a job's `{trigger.status}`, `{trigger.window.from}`, `{trigger.output.totalRows}`; a schedule's `{trigger.dueAt}`. A run started by hand has `{trigger.kind}` only.
+- **A run gets what fired it.** It is stored as `workflow_runs.triggerData` and read by bindings and by the conditions on arrows as `{trigger.*}`: a job's `{trigger.status}`, `{trigger.window.from}`, `{trigger.output.totalRows}`; a schedule's `{trigger.dueAt}`, and the job run that started it, `{trigger.job.jobId}`, `{trigger.job.occurrenceId}`, `{trigger.job.triggeredBy}` (`cron` or `manual`). A run started by hand has `{trigger.kind}` only.
 - **What it did is a row.** `workflow_trigger_states` keeps the last fire and its run, the next due time, and the last skip and why: a required parameter nobody supplies, a workflow with no steps. A workflow that cannot start is recorded and never thrown at the job that finished. `describe(workflow)` answers `{ trigger, on, lastFiredAt, lastRunId, lastSkippedAt, lastSkipReason, nextDueAt }`.
 
 **A schedule is a job.** Saving the workflow keeps a job of `@xeplr/jobs` for it; the job starts the run ([The clock](#the-clock-is-xeplrjobs-libschedulesjs)). A job is due first at the next time its cron says, so publishing never starts a run for a time already past. A zone the server cannot read is refused on save, and so is any schedule when the host has not connected jobs.
 
 **A run for a period.** A schedule can say `period`: `previous-day`, `previous-month`, `previous-quarter`, `previous-year` or `current-month`. The run then has `{trigger.window.from}` (included) and `{trigger.window.to}` (not included), the shape a job hands on, worked out at midnight in the trigger's `timezone` (else the server's). The 1st of October in India gives September: `2026-08-31T18:30Z` to `2026-09-30T18:30Z`.
+
+#### Since the last successful run
+
+`period: 'since-last-success'` is not a calendar period: the window is the job's own — from where the last run **that succeeded** stopped, up to now — and the job counts it as loaded **only when the workflow run succeeds**. A run that fails, or does not end within the job's time limit, leaves it where it was, so the next run loads the same period again. For a workflow that loads data incrementally.
+
+- Saving it keeps the workflow's job as a `period` job (`keepSchedule` `incremental: 'period'`). Its `coveredTo` is where the next run starts; empty = everything up to now.
+- Each run: `workflow-scheduled` hands the job's run off (`system.handOff`) **before** starting the workflow, then starts it with `{trigger.window.from}` / `{trigger.window.to}` from the job and `triggerData.job.reportsBack`. The job's run waits (**waiting for workflow** on the Jobs screen) and the job stays locked, so the next slot does not load the same period beside it.
+- When the run ends — success, failure, or cancelled — `finishRun` tells the job once (`lib/jobs.js` `runEnded` → the host's `finishJob`): success moves `coveredTo`; anything else leaves it. A report that cannot be delivered is logged; the job then times the run out (its `timeoutMinutes`, else 30), counting nothing. **A workflow that waits on people for longer than that needs a longer time limit on its job.**
+- Refused on save without `finishJob`, and a run refuses to start in a process without it, or when its job hands no window (saved before jobs 3.7: save the workflow again).
 
 **A trigger gives the run its inputs** (`params`, any kind): each value a template over what fired it, e.g. `{ "month": "{trigger.window.from|date:YYYY-MM:Asia/Kolkata}" }`. Why: a run a trigger started had no inputs, so a workflow with a required one was refused every time it fired.
 
@@ -628,7 +638,7 @@ var started = await engine.cases.start({
 
 ```js
 engine.jobActions.forEach(jobs.registerAction);   // every process that runs jobs (API, a separate jobs service)
-await engine.startEngine({ db, startJob, keepSchedule: jobs.keepSchedule, onTask });   // the process that serves the API
+await engine.startEngine({ db, startJob, keepSchedule: jobs.keepSchedule, finishJob: jobs.finishHandedOff, onTask });   // the process that serves the API
 ```
 
 A process that runs jobs but saves no workflows (a separate scheduler service) registers the actions and passes `onTask`, and needs no `keepSchedule`. **Without `@xeplr/jobs` nothing is due-checked**: a Wait box never wakes, no reminder is sent, a crashed run is never picked up. There is no fallback timer.
@@ -793,6 +803,7 @@ npm test          # node test/run.mjs — each *.test.mjs in its own process
 | `polling.test.mjs` | On a real Postgres: a run parking on a step that keeps checking, the step not run on arrival; a tick finding nothing starting nothing and recording the check; each find a run of its own, with what was found and the earlier steps' outputs, linked to the listening run, which keeps waiting; a failed check recorded while it keeps listening; cancelling stopping it; an `each` arrow giving a run per file; what counts as found, and an action's own rule; a step that does not poll versioned as before |
 | `runningSafely.test.mjs` | On a real Postgres: a loop stopped at `maxStepRuns`; a failure routed by its arrows with its error readable; an `each` arrow never past its limit, joining once; children that paused and were resumed still letting the parent join; `job-run` waiting for a busy job, failing at once with `whenBusy: fail`, and giving up after `busyWaitMinutes` |
 | `screensInWorkflows.test.mjs` | On a real Postgres: a review screen handed rows, assigned to Accounts and listed only for Accounts (and a Super Admin); refused to another role; needing one of its own buttons; Approve and Send back taking their own arrows with the ticked rows; nothing waiting for another company |
+| `sinceLastSuccess.test.mjs` | On a real Postgres with the real `@xeplr/jobs` 3.7: refused on save without `finishJob`; the job kept as `period`; a run gets the job's window and run, the job waits locked while the workflow runs, and its success moves `coveredTo`; a failed run leaves it and the next run starts from the same place; a job handing no window refused; another period switches it back; a report nobody waits for, or one that fails, is not thrown |
 | `periodsAndMemory.test.mjs` | On a real Postgres with the real jobs scheduler: a monthly schedule's job firing on the 1st with September's window in India and its required input filled from it; `recall`/`remember` making a second run for the same month do nothing and a new month run; memory per workflow and per company; `forget` |
 | `typedValues.test.mjs` | On a real Postgres: an http-request through a saved API connection (token never recorded) and a db-fetch through a saved database connection, its id recorded and never the login, and a deleted connection failing the step; rows from one step filtered by the data step as a list; a period written as a month in a zone; text fields get text, numbers and lists keep their type; a bad template fails the run by step |
 | `envExposed.test.mjs` | Nothing exposed by default; exact, case-sensitive matching; globs fail closed (against real `interpolateAll`) |

@@ -63,6 +63,13 @@ var TENANT_MIGRATIONS_DIR = path.join(__dirname, 'migrations-tenants');
  *   registers `jobActions` with its jobs, in every process that runs jobs.
  *   Unset, a schedule trigger is refused on save and nothing is due-checked:
  *   pass it in the process that serves the API.
+ * @param {Function} [config.finishJob] - async (occurrenceId, { status,
+ *   output, error }) → { closed }: how a run tells the job that started it
+ *   that it has ended. With @xeplr/jobs 3.7+ in the same process,
+ *   `jobs.finishHandedOff`. Needed by a schedule "since the last successful
+ *   run" (the job counts its period as loaded only when the run succeeds);
+ *   unset, that period is refused on save. Pass it in every process that runs
+ *   flows and jobs.
  * @param {Function} [config.onTask] - (event, task) → void: told when a task
  *   opens ('created'), passes its dueAt ('due'), is escalated ('escalated') or
  *   reassigned ('reassigned'), so the host can notify people. The engine knows
@@ -229,6 +236,7 @@ async function startEngine(config) {
   // and the due work is the system job kept now (idempotent — every start
   // keeps it, nobody can change it from the screen).
   if (config.keepSchedule !== undefined) jobs.setScheduleKeeper(config.keepSchedule);
+  if (config.finishJob !== undefined) jobs.setJobFinisher(config.finishJob);
   if (jobs.scheduleKeeper()) {
     await schedules.keepDueJob();
     console.log('[workflow] due work runs as the job "' + schedules.DUE_JOB.id + '", every minute');
